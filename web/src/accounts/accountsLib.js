@@ -1,5 +1,6 @@
 // Pure helpers for the Accounts page: status words, why a switch is blocked, staleness, times. No React here.
 import { formatElapsed } from '../lib/format.js';
+import { relativeTime } from '../lib/time.js';
 
 export const NAME = /^[a-z][a-z0-9-]{0,31}$/; // the server's account name rule (src/accounts/state.js)
 export const STALE_MS = 30 * 60_000;
@@ -63,6 +64,22 @@ export function statusOf(a, now = Date.now()) {
   if (a.status === 'no-reading') return { text: 'No usage reading yet', tone: 'idle' };
   return { text: 'Available', tone: 'done' };
 }
+
+// Someone may be using this account's usage (the server's background check): badge text, pill tone and a plain-English detail.
+export function inUseOf(a, now = Date.now()) {
+  const u = a?.inUse;
+  if (!u || typeof u !== 'object') return null;
+  const up = Math.max(1, Math.round(Number(u.up) || 0));
+  const since = clockTime(u.since, now);
+  if (u.by === 'someone-else') {
+    return { text: 'In use by someone else', tone: 'wait', detail: `Someone else is on it: up ${up}% since ${since}, last seen rising at ${clockTime(u.lastRiseAt, now)}.` };
+  }
+  if (u.by === 'maybe-you') return { text: 'In use, maybe by your own chats', tone: 'idle', detail: `Up ${up}% since ${since}, maybe from your own chats.` };
+  return null;
+}
+
+// "Checked 5m ago" when the server has checked this account's usage, else null.
+export const checkedText = (a, now = Date.now()) => (msOf(a?.checkedAt) == null ? null : `Checked ${relativeTime(a.checkedAt, now)}`);
 
 // Why "Switch to this account" is disabled, in plain words, or null when it may be clicked.
 export function switchBlock(a, { now = Date.now(), refreshing = false } = {}) {

@@ -1,4 +1,4 @@
-// Runs Claude Code itself in a temp config dir (CLAUDE_CONFIG_DIR) to refresh a saved login or sign in a new one,
+// Runs Claude Code itself in a temp config dir (CLAUDE_CONFIG_DIR) to refresh or check a saved login or sign in a new one,
 // and in the live profile (cwd a temp dir) for a fresh usage reading that never forces a token refresh.
 // Never calls Anthropic directly. The temp dir holds a login only while the child runs and is always removed.
 import fs from 'node:fs';
@@ -114,16 +114,40 @@ export async function refreshLogin(saved, { claude, spawn = cp.spawn, env = proc
   return inTemp(async (dir) => {
     fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { ...saved, expiresAt: 0 } }), { mode: 0o600 });
     const r = await runChild(spawn, cmd, REFRESH_ARGS, { dir, env, stdio: ['pipe', 'pipe', 'pipe'], input: PROMPT, timeoutMs, onLine: rateLimitLines(onRateLimit) });
-    const back = readLogin(dir);
-    const acct = readOauthAccount(path.join(dir, '.claude.json'));
     // Claude Code 2.1.287 drops accountUuid on a refresh. A uuid that is there must match; none -> the saved one
     // (the temp profile held only this login).
-    if (!hasTokens(back) || (back.accountUuid && back.accountUuid !== saved.accountUuid) || (acct && acct.accountUuid !== saved.accountUuid)) {
-      throw Object.assign(new Error(DEAD_LOGIN), { code: 'LOGIN_DEAD' }); // Claude Code left no login: the refresh token is dead
-    }
+    const { back, acct } = readBack(dir, saved);
     if (!(Number(back.expiresAt) > 0)) throw new Error(`Claude Code did not refresh the login (${why(r)})`);
-    const org = back.organizationUuid ?? saved.organizationUuid ?? acct?.organizationUuid;
-    return { oauth: { ...back, accountUuid: saved.accountUuid, ...(org ? { organizationUuid: org } : {}) } };
+    return { oauth: normalise(back, saved, acct) };
+  });
+}
+
+// What Claude Code left in a temp profile -> the login with the saved accountUuid (2.1.287 drops it) and an organization.
+// Throws LOGIN_DEAD when no login came back or it names another account.
+function readBack(dir, saved) {
+  const back = readLogin(dir);
+  const acct = readOauthAccount(path.join(dir, '.claude.json'));
+  if (!hasTokens(back) || (back.accountUuid && back.accountUuid !== saved.accountUuid) || (acct && acct.accountUuid !== saved.accountUuid)) {
+    throw Object.assign(new Error(DEAD_LOGIN), { code: 'LOGIN_DEAD' }); // Claude Code left no login: the refresh token is dead
+  }
+  return { back, acct };
+}
+function normalise(back, saved, acct) {
+  const org = back.organizationUuid ?? saved.organizationUuid ?? acct?.organizationUuid;
+  return { ...back, accountUuid: saved.accountUuid, ...(org ? { organizationUuid: org } : {}) };
+}
+
+// A usage check with a saved login as it is (never expired on purpose), so Claude Code renews it only when it must and
+// refresh tokens do not rotate on every check. -> {oauth: the renewed login, or null when unchanged, renewed}; throws as
+// refreshLogin does for a dead login or another account's.
+export async function checkLogin(saved, { claude, spawn = cp.spawn, env = process.env, timeoutMs = REFRESH_TIMEOUT_MS, onRateLimit = () => {} } = {}) {
+  const cmd = claudeCommand(claude);
+  return inTemp(async (dir) => {
+    fs.writeFileSync(path.join(dir, '.credentials.json'), JSON.stringify({ claudeAiOauth: saved }), { mode: 0o600 });
+    await runChild(spawn, cmd, REFRESH_ARGS, { dir, env, stdio: ['pipe', 'pipe', 'pipe'], input: PROMPT, timeoutMs, onLine: rateLimitLines(onRateLimit) });
+    const { back, acct } = readBack(dir, saved);
+    const renewed = ['accessToken', 'refreshToken', 'expiresAt'].some((k) => back[k] !== saved[k]);
+    return { oauth: renewed ? normalise(back, saved, acct) : null, renewed };
   });
 }
 
