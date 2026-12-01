@@ -38,11 +38,14 @@ export function guardPrefix(prefix, env) {
   return prefix;
 }
 
+// Claude Code's .claude.json: in the config dir when one is set, else in the user's home.
+export const claudeJsonPath = (env = process.env) => path.join(env.AGENT_MONITOR_CLAUDE_HOME || env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
+
 // {dataDir, home, claudeJson, vaultPrefix} from the environment. home is the Claude config dir that holds .credentials.json;
 // claudeJson is Claude Code's .claude.json (read only), which sits in the home root for the default profile.
 export function defaults(env = process.env) {
   const home = env.AGENT_MONITOR_CLAUDE_HOME || env.CLAUDE_CONFIG_DIR || realClaude();
-  const claudeJson = path.join(env.AGENT_MONITOR_CLAUDE_HOME || env.CLAUDE_CONFIG_DIR || os.homedir(), '.claude.json');
+  const claudeJson = claudeJsonPath(env);
   const dataDir = env.AGENT_MONITOR_HOME || path.join(realClaude(), 'agent-monitor');
   const vaultPrefix = env.AGENT_MONITOR_VAULT_PREFIX || PROD_PREFIX;
   guardReal(home, env);

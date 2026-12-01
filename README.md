@@ -99,6 +99,39 @@ Gate 2 (manual, once):
 
 `npm run integrate -- uninstall` removes the statusLine recorder prefix (restoring your original command exactly, or removing a statusLine that only held the recorder). Saved logins and state stay until `accounts remove <name>`.
 
+## Factory decision cards
+
+The software factory writes its questions for Ryan as Hephaestus tasks. Agent Monitor polls Hephaestus and shows the matching ones as "Needs you" cards in the decision inbox. On a card Ryan can Reply (add a dated note to the task) or Resolve (set it Done). Both go through Agent Monitor's own server; nothing new is opened on the network.
+
+Settings (environment, read by `serve`):
+
+- `AGENT_MONITOR_FACTORY_POLL_SECONDS`: seconds between polls. Default `180`. `0` turns the feature off.
+- `AGENT_MONITOR_HEPHAESTUS_URL`: the API. Default `http://192.168.1.174:4226`.
+- `AGENT_MONITOR_HEPHAESTUS_WEB_URL`: the web UI used for the "Open in Hephaestus" link. Default `https://192.168.1.174:5173`.
+
+The token comes from the `hephaestus` entry's `headers` in Claude's own `~/.claude.json` (top level `mcpServers`, else the first project that has one). It is re-read on every call, stays on the server, and is never logged or returned by the API. A failure shows as `not configured`, `unreachable`, `refused` (401/403) or `bad response`; the last cards stay on screen meanwhile. `not configured` shows only in the UI and is never logged. For `unreachable`, `refused` and `bad response`, one log line is written when an outage starts and one when it ends.
+
+The card the factory must write: assigned to Ryan (user id 1), any open status (normally On Hold), title `[Factory] <one-line question>`, and a description whose first line is `Factory-Decision: <cause key>`. After that come sections that start a line with `What I found:`, `What I need from you:`, `Recommendation:` and `Links:` (text may follow the colon and continue on the next lines). A card leaves the list when it is Done or no longer assigned to Ryan.
+
+A reply is appended to the description as:
+
+```
+<old description>
+
+Reply from Ryan (Agent Monitor, YYYY-MM-DD HH:MM UTC):
+<text>
+```
+
+The factory reads lines matching `Reply from Ryan (Agent Monitor, <time>):` as replies.
+
+Endpoints:
+
+- `GET /api/factory` -> `{ enabled, ok, error, checkedAt, okAt, cards }`. Each card: `id, title, cause, created, url, sections{found,need,recommendation,links}, other, replies[{at,text}]`, oldest first, at most 100.
+- `POST /api/factory/:id/reply` with `{ "text": "..." }` -> `{ card }`. 400 for empty or over 4000 characters, 404 if the id is not listed, 409 if the task is no longer an open factory card (checked with a fresh read), 502 if Hephaestus fails.
+- `POST /api/factory/:id/resolve` -> `{ ok: true }`. 404 if not listed, 502 if Hephaestus fails.
+
+Only ids in the current list can be written.
+
 ## Wait for an answer
 
 ```

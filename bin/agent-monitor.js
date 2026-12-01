@@ -35,6 +35,20 @@ async function serve() {
       console.error(`Account rotation off: ${e.message}`);
     }
   }
+  // "Needs you" cards from Hephaestus: poll every AGENT_MONITOR_FACTORY_POLL_SECONDS (default 180, 0 = off). Optional, like rotation.
+  let factory = null;
+  const pollSeconds = process.env.AGENT_MONITOR_FACTORY_POLL_SECONDS === undefined ? 180 : Number(process.env.AGENT_MONITOR_FACTORY_POLL_SECONDS);
+  if (pollSeconds > 0) {
+    try {
+      const { claudeJsonPath, guardReal } = await import('../src/accounts/paths.js');
+      factory = {
+        claudeJson: guardReal(claudeJsonPath(process.env), process.env), intervalMs: pollSeconds * 1000,
+        apiUrl: process.env.AGENT_MONITOR_HEPHAESTUS_URL || undefined, webUrl: process.env.AGENT_MONITOR_HEPHAESTUS_WEB_URL || undefined,
+      };
+    } catch (e) {
+      console.error(`Factory cards off: ${e.message}`);
+    }
+  }
   const s = await startServer({
     port,
     dataDir: process.env.AGENT_MONITOR_HOME || undefined,
@@ -42,6 +56,7 @@ async function serve() {
     // Only the real server may start Codex; AGENT_MONITOR_CODEX=off turns the hand-off off.
     codex: process.env.AGENT_MONITOR_CODEX === 'off' ? null : { command: process.env.AGENT_MONITOR_CODEX || 'codex' },
     accounts,
+    factory,
   });
   console.log(`Agent Monitor listening on ${s.url}`);
 }

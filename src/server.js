@@ -16,6 +16,7 @@ import { toTokens, emptyAcc } from './attribution.js';
 import { contextOf } from './context.js';
 import { classifyChanges, redact } from './ledger.js';
 import { createAccountsApi } from './accounts/api.js';
+import { createFactory } from './factory.js';
 
 const MAX_BODY = 5 * 1024 * 1024;
 const MIME = {
@@ -57,7 +58,7 @@ const parseJson = (raw) => {
 export async function startServer({
   port = 4747, dataDir = path.join(os.homedir(), '.claude', 'agent-monitor'),
   projectsDir = path.join(os.homedir(), '.claude', 'projects'), webDir = fileURLToPath(new URL('../web/dist', import.meta.url)),
-  usageIntervalMs = 5000, codex = null, accounts = null,
+  usageIntervalMs = 5000, codex = null, accounts = null, factory = null,
 } = {}) {
   const store = openStore(dataDir);
   const usage = await openUsage({ dataDir, projectsDir });
@@ -140,6 +141,9 @@ export async function startServer({
     liveRuns: () => store.listRuns().filter((r) => (r.status === 'active' || r.status === 'waiting') && r.provider !== 'codex').length,
   });
 
+  // Factory decision cards from Hephaestus (only with the factory option; the real server passes it).
+  const factoryCards = factory ? createFactory({ ...factory, onChange: () => store.bus.emit('change', { type: 'factory' }) }) : null;
+
   const handleApi = async (req, res, url) => {
     const m = (re) => re.exec(url.pathname);
     const method = req.method;
@@ -147,6 +151,16 @@ export async function startServer({
     let g;
 
     if (await accountsApi.handle(req, res, url, body)) return;
+    if (method === 'GET' && url.pathname === '/api/factory') {
+      return send(res, 200, factoryCards?.status() ?? { enabled: false, ok: null, error: null, checkedAt: null, okAt: null, cards: [] });
+    }
+    if (method === 'POST' && (g = m(/^\/api\/factory\/([^/]+)\/(reply|resolve)$/))) {
+      const id = /^[1-9]\d{0,15}$/.test(g[1]) ? Number(g[1]) : 0;
+      if (!id) return send(res, 400, { error: 'Bad card id.' });
+      if (!factoryCards) return send(res, 404, { error: 'No such card.' });
+      const r = g[2] === 'reply' ? await factoryCards.reply(id, (await body())?.text) : await factoryCards.resolve(id);
+      return send(res, r.error ? r.status : 200, r.error ? { error: r.error } : r.card ? { card: r.card } : { ok: true });
+    }
     if (method === 'GET' && url.pathname === '/api/runs') return send(res, 200, store.listRuns());
     if (method === 'GET' && (g = m(/^\/api\/runs\/([^/]+)$/))) {
       const d = store.detail(decodeURIComponent(g[1]));
@@ -347,6 +361,7 @@ export async function startServer({
       claudeResume?.close();
       chatWake?.close();
       accountsApi.close();
+      factoryCards?.close();
       try { manager?.close?.(); } catch { /* closing is best effort */ }
       for (const s of streams) s.end();
       server.close(() => { usage.close().then(() => { store.close(); resolve(); }); });
