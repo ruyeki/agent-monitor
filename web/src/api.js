@@ -22,6 +22,9 @@ export const getRuns = () => request('/api/runs');
 export const getRun = (id) => request(`/api/runs/${encodeURIComponent(id)}`);
 export const getLedger = (id) => request(`/api/runs/${encodeURIComponent(id)}/ledger`);
 export const respond = (id, action, text) => post(`/api/runs/${encodeURIComponent(id)}/respond`, { action, text });
+export const getFactory = () => request('/api/factory');
+export const factoryReply = (id, text) => post(`/api/factory/${encodeURIComponent(id)}/reply`, { text });
+export const factoryResolve = (id) => post(`/api/factory/${encodeURIComponent(id)}/resolve`, {});
 export const stopRun = (id) => post(`/api/runs/${encodeURIComponent(id)}/stop`, {});
 
 export const send = (method, path, data) =>

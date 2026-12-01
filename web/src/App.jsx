@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getRuns } from './api.js';
+import { getFactory, getRuns } from './api.js';
 import { useLive, useTheme } from './hooks.js';
 import { splitRuns } from './lib/format.js';
 import { goBack, monitorHref, navigate, useRoute } from './lib/route.js';
@@ -7,6 +7,7 @@ import { BackContext } from './BackButton.jsx';
 import { AccountsPage } from './accounts/AccountsPage.jsx';
 import { WorkflowEditor } from './editor/WorkflowEditor.jsx';
 import { StatsPage } from './stats/StatsPage.jsx';
+import { factoryCards } from './FactoryCard.jsx';
 import { Monitor } from './Monitor.jsx';
 import { RunView } from './run/RunView.jsx';
 import { Sidebar } from './Sidebar.jsx';
@@ -14,6 +15,7 @@ import { Sidebar } from './Sidebar.jsx';
 export default function App() {
   const route = useRoute();
   const [runs, setRuns] = useState([]);
+  const [factory, setFactory] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [updatedAt, setUpdatedAt] = useState(null);
   const [theme, cycleTheme] = useTheme();
@@ -22,6 +24,7 @@ export default function App() {
   const searchRef = useRef(null);
 
   const refresh = useCallback(async () => {
+    getFactory().then(setFactory, () => {}); // a failed fetch keeps the last value and never shows a load error
     try {
       setRuns(await getRuns());
       setLoadError(null);
@@ -54,6 +57,7 @@ export default function App() {
   }, []);
 
   const { waiting, live, finished } = splitRuns(runs);
+  const factoryCount = factoryCards(factory).length;
   const view = route.view ?? null; // null | 'waiting' | 'active' | 'finished', from the URL
   const current = route.name === 'run' ? 'monitor' : route.name;
   const goMonitor = () => {
@@ -75,8 +79,8 @@ export default function App() {
       <Sidebar
         current={current}
         routeName={route.name}
-        openCount={waiting.length + live.length}
-        counts={{ waiting: waiting.length, active: live.length, finished: finished.length }}
+        openCount={waiting.length + factoryCount + live.length}
+        counts={{ waiting: waiting.length + factoryCount, active: live.length, finished: finished.length }}
         query={query}
         onQuery={(v) => {
           setQuery(v);
@@ -100,6 +104,7 @@ export default function App() {
           {route.name === 'monitor' && (
             <Monitor
               groups={{ waiting, active: live, finished }}
+              factory={factory}
               query={query}
               view={view}
               loadError={loadError}
