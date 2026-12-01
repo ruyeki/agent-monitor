@@ -49,6 +49,9 @@ function readBody(req) {
   });
 }
 
+// A switch onto an account someone else seems to be using (handleLimit someoneElse): say so in the notice.
+const busyNote = (d) => (d?.someoneElse ? ` Someone else seems to be using ${d.next} too: every account with usage left looks busy.` : '');
+
 const parseJson = (raw) => {
   if (!raw.trim()) return {};
   try { return JSON.parse(raw); } catch { throw new HttpError(400, 'Body is not valid JSON.'); }
@@ -95,7 +98,7 @@ export async function startServer({
       if (d?.next) {
         claudeResume.stop(runId);
         store.resumeOnAccount(runId, { account: d.next, hit: d.hitAccount ?? null });
-        notify('Claude account switched', `Run ${runId} continues headless on account ${d.next}. Other chats that stopped: type "continue".`);
+        notify('Claude account switched', `Run ${runId} continues headless on account ${d.next}. Other chats that stopped: type "continue".${busyNote(d)}`);
         if (store.getRun(runId)?.status === 'active') await claudeResume.start(runId); // a waiting run starts when Ryan answers
         return;
       }
@@ -110,7 +113,7 @@ export async function startServer({
     if (d?.error) return notify('Claude account switch failed', d.error);
     if (!d?.next) return d?.duplicate ? undefined : notify('Claude accounts all out', 'Every Claude account is at its usage limit.');
     const switched = Boolean(d.switched);
-    const now = `Now on ${d.next} (${d.hitAccount} hit its usage limit).`;
+    const now = `Now on ${d.next} (${d.hitAccount} hit its usage limit).${busyNote(d)}`;
     if (!chatWake) return switched ? notify('Claude account switched', `${now} Type "continue" in the chat that stopped.`) : undefined;
     const r = await chatWake.wake(info.sessionId, { account: d.next });
     if (r.quiet) return; // a repeat or joined wake: one forged event must not mean one notification

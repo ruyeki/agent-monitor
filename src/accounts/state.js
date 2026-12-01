@@ -1,4 +1,4 @@
-// Accounts state on disk (<dataDir>/accounts): registry.json and usage-<name>.json, never secrets.
+// Accounts state on disk (<dataDir>/accounts): registry.json, usage-<name>.json, busy.json and live-history.json, never secrets.
 // Atomic JSON writes (temp file in the same folder + rename) and a lock file around swaps and registry writes.
 // Times are ISO strings; window resets_at and limit resetsAt are epoch seconds.
 import fs from 'node:fs';
@@ -16,6 +16,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 export const accountsDir = (dataDir) => path.join(guardReal(dataDir), 'accounts');
 const registryFile = (dataDir) => path.join(accountsDir(dataDir), 'registry.json');
 const usageFile = (dataDir, name) => path.join(accountsDir(dataDir), `usage-${name}.json`);
+const busyFile = (dataDir) => path.join(accountsDir(dataDir), 'busy.json');
+const historyFile = (dataDir) => path.join(accountsDir(dataDir), 'live-history.json');
 
 // Writes text to file atomically. Windows can refuse a rename while a reader has the file open: retried 5 times.
 export function writeAtomic(file, text) {
@@ -53,6 +55,22 @@ export function readUsage(dataDir, name) {
 
 export const writeUsage = (dataDir, name, u) => writeAtomic(usageFile(dataDir, name), `${JSON.stringify(u)}\n`);
 export const removeUsage = (dataDir, name) => fs.rmSync(usageFile(dataDir, name), { force: true });
+
+// busy.json: the background check's state per account (busy.js). Missing or unreadable reads as {} (no prototype keys).
+export function readBusy(dataDir) {
+  let b;
+  try { b = readJson(busyFile(dataDir)); } catch { b = undefined; }
+  return Object.assign(Object.create(null), b && typeof b === 'object' && !Array.isArray(b) ? b : {});
+}
+export const writeBusy = (dataDir, b) => writeAtomic(busyFile(dataDir), `${JSON.stringify(b)}\n`);
+
+// live-history.json: [{accountUuid, at}] of live-login changes, oldest first. Missing or unreadable reads as [].
+export function readLiveHistory(dataDir) {
+  let h;
+  try { h = readJson(historyFile(dataDir)); } catch { h = undefined; }
+  return Array.isArray(h) ? h.filter((e) => e && typeof e.accountUuid === 'string' && e.accountUuid && typeof e.at === 'string') : [];
+}
+export const writeLiveHistory = (dataDir, h) => writeAtomic(historyFile(dataDir), `${JSON.stringify(h)}\n`);
 
 const sameWindow = (a, b) => (a?.used_percentage ?? null) === (b?.used_percentage ?? null) && (a?.resets_at ?? null) === (b?.resets_at ?? null);
 

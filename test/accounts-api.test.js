@@ -91,7 +91,7 @@ test('statusOf / accountView: status words, left null without a reading, no secr
   assert.equal(statusOf({ ...base, reading: { at: 'x' }, left: 0 }), 'limited');
   assert.equal(statusOf({ ...base, limitedUntil: NOW + HOUR }), 'limited');
   const v = accountView({ ...base, reading: { five_hour: win(10, 1), at: '2026-11-18T11:00:00.000Z' }, left: 90 });
-  assert.deepEqual(Object.keys(v).sort(), ['active', 'email', 'fiveHour', 'fiveHourResetsAt', 'left', 'limitedUntil', 'name', 'readingAt', 'refreshExpiresAt', 'saved', 'sevenDay', 'sevenDayResetsAt', 'status'].sort());
+  assert.deepEqual(Object.keys(v).sort(), ['active', 'checkedAt', 'email', 'fiveHour', 'fiveHourResetsAt', 'inUse', 'left', 'limitedUntil', 'name', 'readingAt', 'refreshExpiresAt', 'saved', 'sevenDay', 'sevenDayResetsAt', 'status'].sort());
   assert.equal(v.readingAt, '2026-11-18T11:00:00.000Z');
   assert.equal(accountView(base).left, null);
 });
@@ -131,6 +131,7 @@ test('GET: accounts with status words and readingAt, liveRuns, no tokens / ids /
   assert.deepEqual(by.ryan, {
     name: 'ryan', email: 'ryan@example.com', active: true, saved: true, status: 'available', fiveHour: 40, sevenDay: 20, fiveHourResetsAt: R5 * 1000,
     sevenDayResetsAt: secs(NOW + 3 * DAY) * 1000, left: 60, limitedUntil: null, refreshExpiresAt: iso(RYAN.refreshTokenExpiresAt), readingAt: iso(NOW - 600_000),
+    checkedAt: null, inUse: null,
   });
   assert.equal(by.lab.status, 'limited');
   assert.equal(by.lab.limitedUntil, R5 * 1000);

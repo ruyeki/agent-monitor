@@ -58,7 +58,7 @@ export function limitedUntil(limit) {
   return Number.isFinite(limit.resetsAt) && limit.resetsAt * 1000 > at ? limit.resetsAt * 1000 : at + LIMIT_FALLBACK_MS;
 }
 
-// accounts: [{name, saved, usage: {reading, limit}}]
+// accounts: [{name, saved, usage: {reading, limit}, someoneElse?}]
 export function isAvailable(a, now) {
   if (!a?.saved) return false;
   const until = limitedUntil(a.usage?.limit);
@@ -66,17 +66,21 @@ export function isAvailable(a, now) {
   return usageLeft(a.usage?.reading, now) > 0;
 }
 
-// The available, non-excluded account with the most usage left (ties: name ascending), or null.
+// The available, non-excluded account with the most usage left (ties: name ascending), or null. Accounts flagged
+// someoneElse (a teammate seems to be on it, busy.js) are picked only when no unflagged one is available.
 export function pickBest(accounts, now, exclude = []) {
   const skip = new Set(exclude);
-  let best = null;
-  let bestLeft = -1;
-  for (const a of [...accounts].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))) {
-    if (skip.has(a.name) || !isAvailable(a, now)) continue;
-    const left = usageLeft(a.usage?.reading, now);
-    if (left > bestLeft) { best = a.name; bestLeft = left; }
-  }
-  return best;
+  const most = (pool) => {
+    let best = null;
+    let bestLeft = -1;
+    for (const a of [...pool].sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0))) {
+      if (skip.has(a.name) || !isAvailable(a, now)) continue;
+      const left = usageLeft(a.usage?.reading, now);
+      if (left > bestLeft) { best = a.name; bestLeft = left; }
+    }
+    return best;
+  };
+  return most(accounts.filter((a) => !a.someoneElse)) ?? most(accounts);
 }
 
 // The account a reading or hit belongs to: a registered account other than the active one whose stored window

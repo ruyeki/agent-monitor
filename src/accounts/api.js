@@ -31,12 +31,15 @@ export function statusOf(r) {
 }
 
 // A manager.list() row -> the page's account (C11). left is null without a reading (list() says 100 then).
+// checkedAt: the last background check; inUse: null | {by: 'someone-else'|'maybe-you', up, since, lastRiseAt} (busy.js).
 export function accountView(r) {
+  const u = r.inUse;
   return {
     name: r.name, email: r.email ?? null, active: Boolean(r.active), saved: Boolean(r.saved), status: statusOf(r),
     fiveHour: r.fiveHour ?? null, sevenDay: r.sevenDay ?? null, fiveHourResetsAt: r.fiveHourResetsAt ?? null,
     sevenDayResetsAt: r.sevenDayResetsAt ?? null, left: r.reading ? r.left : null, limitedUntil: r.limitedUntil ?? null,
-    refreshExpiresAt: r.refreshExpiresAt ?? null, readingAt: r.reading?.at ?? null,
+    refreshExpiresAt: r.refreshExpiresAt ?? null, readingAt: r.reading?.at ?? null, checkedAt: r.checkedAt ?? null,
+    inUse: u ? { by: u.by, up: u.up, since: u.since ?? null, lastRiseAt: u.lastRiseAt ?? null } : null,
   };
 }
 

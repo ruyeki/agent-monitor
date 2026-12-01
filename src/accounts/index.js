@@ -1,15 +1,18 @@
 // Claude accounts manager: saved logins (vault), usage per account, swapping the live login, limit hand-offs,
-// refreshes through Claude Code and saving rotated tokens back from the live file.
+// refreshes through Claude Code, saving rotated tokens back from the live file, and the background check that spots
+// accounts someone else is using (busy.js).
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import cp from 'node:child_process';
-import { NAME, loadRegistry, saveRegistry, readUsage, writeUsage, removeUsage, withLock } from './state.js';
+import { NAME, loadRegistry, saveRegistry, readUsage, writeUsage, removeUsage, withLock, readBusy, writeBusy, readLiveHistory, writeLiveHistory } from './state.js';
 import { readCredsText, parseCreds, liveOauth, hasTokens, readOauthAccount, liveIdentity, parseOauth, validOauth, applySwap, credsPath } from './creds.js';
 import { usageLeft, windowPct, limitedUntil, isAvailable, pickBest as best, attribute, toSecs, toMs, fromRateLimitInfo } from './usage.js';
 import { recordWindows } from './record.js';
-import { refreshLogin, signIn, liveReading } from './refresh.js';
+import { refreshLogin, checkLogin, signIn, liveReading } from './refresh.js';
 import { startSignIn as beginSignIn } from './signin.js';
+import { judge, inUseOf, accountsSince, addLive } from './busy.js';
+import { guardReal } from './paths.js';
 
 const DUPLICATE_MS = 120_000;
 const CHECK_RETRY_MS = 600_000;
@@ -17,6 +20,10 @@ const MAX_LIMIT_S = 7 * 86400; // a recorded reset is at most a week after the h
 const LIMIT_WAIT_MS = 150_000; // longer than a refresh (120 s) holds the lock, so a limit during one waits instead of going to Codex
 const REFRESH_AHEAD_MS = 7 * 86400_000;
 const REFRESH_EVERY_MS = 6 * 3600_000;
+const CHECK_EVERY_MS = 10 * 60_000;
+const CHAT_KEEP_MS = 6 * 3600_000; // a chat not seen for this long is forgotten
+const MAX_SESSION_BYTES = 64 * 1024;
+const SESSION_FILE = /^\d+\.json$/; // never open anything else in sessions/: the <pid>.<id>.key files are secrets
 const capReset = (secs, atMs) => (secs == null ? null : Math.min(secs, Math.floor(atMs / 1000) + MAX_LIMIT_S));
 const iso = (ms) => new Date(ms).toISOString();
 const isoOrNull = (v) => { const ms = toMs(v); return ms == null || ms <= 0 ? null : iso(ms); };
@@ -28,9 +35,27 @@ function checkName(name) {
   return name;
 }
 
-export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.claude.json'), vault, claude = null, spawn = cp.spawn, clock = Date.now, env = process.env, limitWaitMs = LIMIT_WAIT_MS } = {}) {
+function defaultIsAlive(pid) {
+  try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } // ESRCH = gone
+}
+
+const inside = (dir, p) => {
+  const rel = path.relative(path.resolve(dir), path.resolve(p));
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel));
+};
+
+export function createAccounts({
+  dataDir, home, claudeJson = path.join(home, '.claude.json'), vault, claude = null, spawn = cp.spawn, clock = Date.now, env = process.env,
+  limitWaitMs = LIMIT_WAIT_MS, sessionsDir = path.join(home, 'sessions'), isAlive = defaultIsAlive, log = console.error,
+} = {}) {
+  guardReal(sessionsDir, env);
   const checkFailed = new Map(); // name -> {at, error}: a pre-switch check that failed without a dead login; skipped for CHECK_RETRY_MS
   const saved = new Map(); // name -> hash of the login last written to or read from the vault (sync-back skips equal ones)
+  const runUse = new Map(); // name -> ms of the last rate_limit_event a headless run of Ryan's reported on it
+  const chats = new Map(); // sessionId -> {startedAt, lastBusyAt, seenAt}: Ryan's chats, from the sessions registry
+  let watchingSince = null; // first chat sample: before it, runs and chats are unknown (they are only kept in memory)
+  let ticking = null; // the background check running now
+  let gen = 0; // bumped by close(): a running check stops before its next account
   let timers = [];
   let watcher = null;
   let debounce = null;
@@ -42,7 +67,12 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
   // Why the live login's account is unknown (tokens but no usable account id), else null.
   const liveReason = () => { try { return identity(registry()).reason; } catch { return null; } };
   const need = (reg, name) => { if (!reg.accounts[checkName(name)]) throw new Error(`no account named "${name}"`); return reg.accounts[name]; };
-  const accountsOf = (reg) => Object.keys(reg.accounts).map((n) => ({ name: n, saved: Boolean(reg.accounts[n].savedAt), usage: readUsage(dataDir, n) }));
+  const note = (msg) => { try { log(msg); } catch { /* logging is best effort */ } };
+  // someoneElse: the background check saw a rise none of Ryan's own use explains (pickBest prefers accounts without it).
+  const accountsOf = (reg) => {
+    const busy = readBusy(dataDir);
+    return Object.keys(reg.accounts).map((n) => ({ name: n, saved: Boolean(reg.accounts[n].savedAt), usage: readUsage(dataDir, n), someoneElse: busy[n]?.verdict === 'other' }));
+  };
   const usages = (names) => Object.fromEntries(names.map((n) => [n, readUsage(dataDir, n)]));
   // The registered account a reading or hit with this reset time belongs to (see usage.js attribute).
   const owner = (reg, active, secs) => attribute(Object.keys(reg.accounts), active, usages(Object.keys(reg.accounts)), secs);
@@ -61,11 +91,12 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
     saved.set(name, hash(oauth));
   }
 
-  // Rows for `accounts list`; reads the registry, usage files and the live file, never the vault.
+  // Rows for `accounts list`; reads the registry, usage files, busy.json and the live file, never the vault.
   function list() {
     const reg = registry();
     const now = clock();
     const active = activeOf(reg);
+    const busy = readBusy(dataDir);
     return Object.keys(reg.accounts).sort().map((name) => {
       const a = reg.accounts[name];
       const { reading, limit } = readUsage(dataDir, name);
@@ -77,7 +108,7 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
         fiveHour: pct(reading?.five_hour), sevenDay: pct(reading?.seven_day), fiveHourResetsAt: resets(reading?.five_hour),
         sevenDayResetsAt: resets(reading?.seven_day), left: usageLeft(reading, now), limitedUntil: until != null && now < until ? until : null,
         available: isAvailable({ name, saved: Boolean(a.savedAt), usage: { reading, limit } }, now),
-        refreshExpiresAt: a.refreshExpiresAt ?? null,
+        refreshExpiresAt: a.refreshExpiresAt ?? null, checkedAt: isoOrNull(busy[name]?.checkedAt), inUse: inUseOf(busy[name]),
       };
     });
   }
@@ -161,11 +192,21 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
       applySwap(home, curText, target);
       saved.set(name, hash(target));
       const at = iso(clock());
+      const prev = reg.live;
       reg.lastSwitch = { from, to: name, at, reason };
       reg.live = { accountUuid: target.accountUuid, oauthAccount: readOauthAccount(claudeJson)?.accountUuid ?? null, organizationUuid: target.organizationUuid ?? null, at };
       saveRegistry(dataDir, reg);
+      noteLive(prev, reg.live);
       return { from, to: name, switched: true };
     }
+  }
+
+  // Adds a live-login change to live-history.json (caller holds the lock). Never throws: the switch has already happened.
+  function noteLive(prev, live) {
+    try {
+      const h = addLive(readLiveHistory(dataDir), prev, live?.accountUuid, live?.at, clock());
+      if (h) writeLiveHistory(dataDir, h);
+    } catch { /* the history is best effort */ }
   }
 
   const use = (name, { reason = 'manual', waitMs } = {}) => withLock(dataDir, () => swap(checkName(name), reason), waitMs == null ? {} : { waitMs });
@@ -203,12 +244,20 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
   }
 
   // A stream-json rate_limit_info: its windows as a reading (stamped now, a call just confirmed them), and a limit
-  // when status is rejected. Sync, never throws.
-  function recordRateLimit(name, info) {
+  // when status is rejected. Sync, never throws. -> the account it was recorded on, or null.
+  function record(name, info) {
     try {
       const target = recordReading(name, fromRateLimitInfo(info), { touch: true }) ?? name ?? activeName();
       if (info?.status === 'rejected') recordLimit(target, { at: clock(), resetsAt: Number.isFinite(info.resetsAt) ? info.resetsAt : null });
-    } catch { /* best effort */ }
+      return target;
+    } catch { return null; }
+  }
+
+  // record() for callers outside the manager (headless runs, claude-resume.js): that is Ryan's own use of the account,
+  // which explains a rise there. Checks, refresh() and readActive() record through record() and are not.
+  function recordRateLimit(name, info) {
+    const target = record(name, info);
+    if (target) runUse.set(target, clock());
   }
 
   function pickBest({ exclude = [] } = {}) {
@@ -216,6 +265,7 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
   }
 
   // A limit hit -> which account hit it, and the account to continue on (switching the live login when needed).
+  // someoneElse: true when that account is another one that someone else seems to be using (every unflagged one was out).
   // Never throws; a failed swap returns next null with error, and the caller falls back to Codex.
   async function handleLimit(info) {
     const { runAccount = null, at = null, resetsAt = null, source = 'limit' } = info ?? {};
@@ -250,6 +300,7 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
         if (id.reason) throw new Error(`cannot tell which account the live login is: ${id.reason}; not switching`);
       }
       const failed = [];
+      const moved = (to, switched) => ({ hitAccount: hit, next: to, switched, duplicate, ...(readBusy(dataDir)[to]?.verdict === 'other' ? { someoneElse: true } : {}) });
       while (next) {
         if (next === active) return { hitAccount: hit, next, switched: false, duplicate };
         let ok = false;
@@ -264,11 +315,11 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
         }
         if (ok) {
           const r = await use(next, { reason: `${source} limit${hit ? ` on ${hit}` : ''}`, waitMs: limitWaitMs });
-          return { hitAccount: hit, next, switched: r.switched, duplicate };
+          return moved(next, r.switched);
         }
         const live = activeName();
         if (live !== active) { // a concurrent limit hit switched the login while this one waited: do not switch twice
-          if (live) return { hitAccount: hit, next: live, switched: false, duplicate };
+          if (live) return moved(live, false);
           throw new Error(`the live login changed during the check and is no longer a known account: ${liveReason() ?? 'unknown'}; not switching`);
         }
         exclude.push(next);
@@ -280,25 +331,34 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
     }
   }
 
+  // The saved login of a non-live account, for a refresh or a check (caller holds the lock).
+  async function savedLogin(name, doing) {
+    const reg = registry();
+    need(reg, name);
+    const id = identity(reg);
+    if (id.reason) throw new Error(`cannot tell which account the live login is: ${id.reason}; not ${doing}`);
+    if (nameFor(reg, id.accountUuid) === name) throw new Error(`"${name}" is the live login; Claude Code refreshes it itself`);
+    const login = parseOauth(await vault.get(key(name)));
+    if (!login) throw new Error(`no saved login for "${name}"`);
+    return login;
+  }
+
+  // A login Claude Code reported dead: not available again until it is re-added or saved back (caller holds the lock).
+  function markDead(name) {
+    const dead = registry();
+    const a = dead.accounts[name];
+    if (a) { a.savedAt = null; a.refreshExpiresAt = null; saved.delete(name); saveRegistry(dataDir, dead); }
+  }
+
   // Refreshes a non-active account's saved login through Claude Code, holding the lock so no swap reads a stale token.
   async function refresh(name, { waitMs } = {}) {
     return withLock(dataDir, async () => {
-      const reg = registry();
-      need(reg, name);
-      const id = identity(reg);
-      if (id.reason) throw new Error(`cannot tell which account the live login is: ${id.reason}; not refreshing`);
-      if (nameFor(reg, id.accountUuid) === name) throw new Error(`"${name}" is the live login; Claude Code refreshes it itself`);
-      const login = parseOauth(await vault.get(key(name)));
-      if (!login) throw new Error(`no saved login for "${name}"`);
+      const login = await savedLogin(name, 'refreshing');
       let oauth;
       try {
-        ({ oauth } = await refreshLogin(login, { claude, spawn, env, onRateLimit: (info) => recordRateLimit(name, info) }));
+        ({ oauth } = await refreshLogin(login, { claude, spawn, env, onRateLimit: (info) => record(name, info) }));
       } catch (e) {
-        if (e.code === 'LOGIN_DEAD') { // not available again until it is re-added or saved back
-          const dead = registry();
-          const a = dead.accounts[name];
-          if (a) { a.savedAt = null; a.refreshExpiresAt = null; saved.delete(name); saveRegistry(dataDir, dead); }
-        }
+        if (e.code === 'LOGIN_DEAD') markDead(name);
         throw e;
       }
       await vault.set(key(name), JSON.stringify(oauth));
@@ -310,16 +370,44 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
     }, waitMs == null ? {} : { waitMs });
   }
 
+  // The background check of a non-active account: its saved login as it is (refresh.js checkLogin), under the lock like
+  // refresh(). A renewal Claude Code made is saved before anything else can fail (the old refresh token no longer works).
+  // -> the rate_limit_infos seen; throws when there was none.
+  async function checkAccount(name) {
+    return withLock(dataDir, async () => {
+      const login = await savedLogin(name, 'checking');
+      const infos = [];
+      let r;
+      try {
+        r = await checkLogin(login, { claude, spawn, env, onRateLimit: (info) => infos.push(info) });
+      } catch (e) {
+        if (e.code === 'LOGIN_DEAD') markDead(name);
+        throw e;
+      }
+      if (r.renewed) {
+        await vault.set(key(name), JSON.stringify(r.oauth));
+        const fresh = registry();
+        markSaved(fresh, name, r.oauth);
+        saveRegistry(dataDir, fresh);
+      }
+      for (const info of infos) record(name, info);
+      if (!infos.length) throw new Error('Claude Code returned no usage reading');
+      checkFailed.delete(name);
+      return infos;
+    });
+  }
+
   // A fresh reading for the live login's account without touching its tokens (refresh.js liveReading). Recorded only
-  // when the live account is the same before and after, so a switch meanwhile cannot misfile it. -> {name}
-  async function readActive({ timeoutMs } = {}) {
+  // when the live account is the same before and after, so a switch meanwhile cannot misfile it. -> {name, infos}
+  async function readLive({ timeoutMs } = {}) {
     const name = activeName();
     if (!name) throw new Error(liveReason() ?? 'the live login is not a saved account');
     const infos = await liveReading({ claude, spawn, env, home, dataDir, timeoutMs });
     if (activeName() !== name) throw new Error('the live login changed during the reading; nothing was recorded');
-    for (const info of infos) recordRateLimit(name, info);
-    return { name };
+    for (const info of infos) record(name, info);
+    return { name, infos };
   }
+  const readActive = async (opts) => ({ name: (await readLive(opts)).name });
 
   // Refreshes the non-active accounts whose refresh token expires within 7 days. -> [{name, ok, error?}]
   async function refreshDue() {
@@ -369,16 +457,108 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
           await vault.set(key(p.name), JSON.stringify(p.oauth));
           markSaved(p.reg, p.name, p.oauth);
         }
+        const prev = p.reg.live;
         if (p.live) p.reg.live = p.live;
         saveRegistry(dataDir, p.reg);
+        if (p.live) noteLive(prev, p.live);
         return Boolean(p.name);
       }, { waitMs: 5000 });
     } catch { return null; }
   }
   const syncBack = () => { if (!syncing) syncing = doSync().finally(() => { syncing = null; }); return syncing; };
 
-  // Watches the live file (fs.watch + an mtime poll) for sync-back and runs refreshDue every 6 h.
-  function startSync({ intervalMs = 15_000, refreshMs = REFRESH_EVERY_MS } = {}) {
+  // Ryan's chats from <sessionsDir>/<pid>.json: when each started and was last busy. Agent Monitor's own helpers
+  // (cwd inside dataDir: live-reading, chat-wake) are not Ryan's use. Never throws.
+  function sampleChats() {
+    const now = clock();
+    watchingSince ??= now;
+    let files = [];
+    try { files = fs.readdirSync(sessionsDir).filter((f) => SESSION_FILE.test(f)); } catch { /* no sessions folder yet */ }
+    for (const f of files) {
+      let s;
+      try {
+        const file = path.join(sessionsDir, f);
+        if (fs.statSync(file).size > MAX_SESSION_BYTES) continue;
+        s = JSON.parse(fs.readFileSync(file, 'utf8'));
+      } catch { continue; }
+      if (!s || !Number.isInteger(s.pid) || typeof s.sessionId !== 'string' || !s.sessionId || !Number.isFinite(s.startedAt)) continue;
+      if (typeof s.cwd === 'string' && inside(dataDir, s.cwd)) continue;
+      let alive = false;
+      if (s.status === 'busy') { try { alive = Boolean(isAlive(s.pid)); } catch { /* treat as gone */ } }
+      const busyAt = alive ? now : Number.isFinite(s.statusUpdatedAt) ? s.statusUpdatedAt : null;
+      const prev = chats.get(s.sessionId)?.lastBusyAt ?? null;
+      chats.set(s.sessionId, { startedAt: s.startedAt, lastBusyAt: busyAt == null ? prev : Math.max(prev ?? busyAt, busyAt), seenAt: now });
+    }
+    for (const [id, c] of chats) if (now - c.seenAt > CHAT_KEEP_MS) chats.delete(id);
+  }
+
+  // Could Ryan's own use explain a rise on name between t0 and t1? Yes when t0 is from before Agent Monitor started
+  // watching, a run of his reported on it since t0, or a chat busy in the interval could be on it (live-history.json).
+  function maybeOwn(name, t0, t1) {
+    if (watchingSince == null || t0 < watchingSince) return true;
+    if ((runUse.get(name) ?? -Infinity) >= t0) return true;
+    const reg = registry();
+    const uuid = reg.accounts[name]?.accountUuid;
+    const hist = readLiveHistory(dataDir);
+    const history = hist.length ? hist : reg.live?.accountUuid ? [{ accountUuid: reg.live.accountUuid, at: reg.live.at }] : [];
+    for (const c of chats.values()) {
+      if (c.lastBusyAt == null || c.lastBusyAt < t0 || c.startedAt > t1) continue;
+      const on = accountsSince(history, c.startedAt);
+      if (!on || on.has(uuid)) return true;
+    }
+    return false;
+  }
+
+  // One background check: every account with a working saved login and usage left, one at a time (one claude at a time),
+  // then the rise rule (busy.js) into busy.json. A failure is logged and leaves that account's state; the next tick retries.
+  // -> [{name, ok, skipped?, error?}]
+  async function tick() {
+    const g = gen;
+    const out = [];
+    sampleChats();
+    let names;
+    try { names = Object.keys(registry().accounts).sort(); } catch (e) {
+      note(`Account check: ${e.message}`);
+      return [{ name: null, ok: false, error: e.message }];
+    }
+    for (const name of names) {
+      if (g !== gen) break;
+      try {
+        const reg = registry();
+        const a = reg.accounts[name];
+        if (!a) continue;
+        const now = clock();
+        const exp = toMs(a.refreshExpiresAt);
+        const skipped = !a.savedAt ? 'no-login' : exp != null && exp <= now ? 'login-expired'
+          : !isAvailable({ name, saved: true, usage: readUsage(dataDir, name) }, now) ? 'limited' : null;
+        if (skipped) { out.push({ name, ok: false, skipped }); continue; }
+        let infos;
+        if (activeOf(reg) === name) {
+          const r = await withLock(dataDir, () => readLive()); // never beside a refresh, a pre-switch check or a switch
+          if (r.name !== name) throw new Error('the live login changed before the check');
+          infos = r.infos;
+        } else infos = await checkAccount(name);
+        sampleChats();
+        const t1 = clock();
+        const five = infos.map((i) => fromRateLimitInfo(i).five_hour).filter(Boolean).at(-1) ?? null;
+        const busy = readBusy(dataDir);
+        busy[name] = judge(busy[name], five, t1, (t0) => maybeOwn(name, t0, t1));
+        const known = registry().accounts;
+        writeBusy(dataDir, Object.fromEntries(Object.keys(busy).filter((n) => Object.hasOwn(known, n)).map((n) => [n, busy[n]])));
+        out.push({ name, ok: true });
+      } catch (e) {
+        note(`Account check for "${name}" failed: ${e.message}`);
+        out.push({ name, ok: false, error: e.message });
+      }
+    }
+    return out;
+  }
+  // Runs a background check now; while one runs, a second call gets the running one.
+  const checkNow = () => { if (!ticking) ticking = tick().finally(() => { ticking = null; }); return ticking; };
+
+  // Watches the live file (fs.watch + an mtime poll) for sync-back, runs refreshDue every 6 h and the background check
+  // every checkMs (0, or AGENT_MONITOR_BUSY_CHECK=off: no check), sampling chats every minute meanwhile.
+  function startSync({ intervalMs = 15_000, refreshMs = REFRESH_EVERY_MS, checkMs = CHECK_EVERY_MS } = {}) {
     close();
     const file = credsPath(home);
     let last = null;
@@ -401,11 +581,22 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
     const first = setTimeout(() => { refreshDue().catch(() => {}); }, Math.min(60_000, refreshMs));
     const every = setInterval(() => { refreshDue().catch(() => {}); }, refreshMs);
     timers = [poll, first, every];
+    if (checkMs > 0 && env.AGENT_MONITOR_BUSY_CHECK !== 'off') {
+      const run = () => { checkNow().catch(() => {}); };
+      sampleChats();
+      timers.push(setInterval(sampleChats, Math.min(60_000, checkMs)), setTimeout(() => {
+        run();
+        const t = setInterval(run, checkMs);
+        t.unref?.();
+        timers.push(t);
+      }, Math.min(120_000, checkMs)));
+    }
     for (const t of timers) t.unref?.();
     check();
   }
 
   function close() {
+    gen++;
     for (const t of timers) clearInterval(t); // clears timeouts too
     clearTimeout(debounce);
     timers = [];
@@ -415,6 +606,6 @@ export function createAccounts({ dataDir, home, claudeJson = path.join(home, '.c
 
   return {
     list, liveReason, activeName, hasAccounts, add, startSignIn, use, remove, recordReading, recordRateLimit, recordLimit, pickBest, handleLimit,
-    refresh, readActive, refreshDue, syncBack, startSync, close,
+    refresh, readActive, refreshDue, syncBack, checkNow, startSync, close,
   };
 }

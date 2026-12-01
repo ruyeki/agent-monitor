@@ -4,7 +4,7 @@ import { useNow, useThrottledTick } from '../hooks.js';
 import { relativeTime } from '../lib/time.js';
 import { addAccount, cancelSignIn, getAccounts, refreshUsage, sendCode, switchAccount } from './accountsApi.js';
 import {
-  NAME, dayDate, meterTone, needsAutoRefresh, resetsIn, signInHref, signInRunning, signInText, statusOf, switchBlock,
+  NAME, checkedText, dayDate, inUseOf, meterTone, needsAutoRefresh, resetsIn, signInHref, signInRunning, signInText, statusOf, switchBlock,
 } from './accountsLib.js';
 import './accounts.css';
 
@@ -31,6 +31,8 @@ function Meter({ label, pct, resetsAt, now }) {
 function AccountCard({ a, view }) {
   const { now, enabled, liveRuns, refreshing, switching, onSwitch, error, result } = view;
   const status = statusOf(a, now);
+  const inUse = inUseOf(a, now);
+  const checked = checkedText(a, now);
   const hasReading = a.readingAt != null;
   const blocked = switchBlock(a, { now, refreshing });
   const busy = switching === a.name;
@@ -48,6 +50,7 @@ function AccountCard({ a, view }) {
         <div className="acct-pills">
           {a.active && <span className="pill run">Active</span>}
           <span className={`pill ${status.tone}`}>{status.text}</span>
+          {inUse && <span className={`pill ${inUse.tone}`}>{inUse.text}</span>}
         </div>
       </div>
       {hasReading && (a.fiveHour != null || a.sevenDay != null) && (
@@ -64,6 +67,8 @@ function AccountCard({ a, view }) {
           {a.refreshExpiresAt && <span title={new Date(a.refreshExpiresAt).toLocaleString()}>Refresh by {dayDate(a.refreshExpiresAt, now)}</span>}
         </p>
       )}
+      {inUse && <p className="acct-facts acct-busy">{inUse.detail}</p>}
+      {checked && <p className="acct-facts acct-checked">{checked}</p>}
       {result && (
         <p className={result.ok ? 'acct-result ok' : 'acct-result bad'}>
           {result.ok ? 'Usage refreshed.' : `Refresh failed: ${result.error}`}
