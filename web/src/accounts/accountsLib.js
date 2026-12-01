@@ -22,7 +22,7 @@ export function clockTime(v, now = Date.now()) {
   const ms = msOf(v);
   if (ms == null) return '-';
   const d = new Date(ms);
-  const time = { hour: '2-digit', minute: '2-digit' };
+  const time = { hour: 'numeric', minute: '2-digit' };
   if (sameDay(d, new Date(now))) return d.toLocaleTimeString(undefined, time);
   if (Math.abs(ms - now) < 6 * 86400_000) return d.toLocaleString(undefined, { weekday: 'short', ...time });
   return d.toLocaleString(undefined, { day: 'numeric', month: 'short', ...time });

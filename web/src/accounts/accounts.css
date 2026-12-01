@@ -10,13 +10,13 @@
 .acct-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); gap: 14px; align-items: start; }
 .acct { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px; }
 .acct.on { box-shadow: 0 0 0 1.5px var(--blue-line), var(--elev-1); }
-.acct-head { display: flex; align-items: flex-start; gap: 10px; }
+.acct-head { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 10px; }
 .acct-av { flex: none; width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12.5px; font-weight: 600; color: var(--text); background: var(--surface-3); }
 .acct.on .acct-av { color: var(--run-run); background: var(--blue-bg); }
-.acct-who { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.acct-who { flex: 1 1 9rem; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
 .acct-who h2 { margin: 0; font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; }
 .acct-email { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
-.acct-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.acct-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100%; }
 
 .acct-meters { display: flex; flex-direction: column; gap: 9px; }
 .acct-meter { display: grid; grid-template-columns: 52px minmax(0, 1fr) 38px; align-items: center; gap: 3px 8px; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
