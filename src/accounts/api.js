@@ -31,7 +31,8 @@ export function statusOf(r) {
 }
 
 // A manager.list() row -> the page's account (C11). left is null without a reading (list() says 100 then).
-// checkedAt: the last background check; inUse: null | {by: 'someone-else'|'maybe-you', up, since, lastRiseAt} (busy.js).
+// checkedAt: the last background check; inUse: null | {by: 'someone-else'|'maybe-you', up, since, lastRiseAt[, quietMin, freeAfter]}
+// (cooling adds the last two); quiet: null | {since, free} (busy.js).
 export function accountView(r) {
   const u = r.inUse;
   return {
@@ -39,7 +40,8 @@ export function accountView(r) {
     fiveHour: r.fiveHour ?? null, sevenDay: r.sevenDay ?? null, fiveHourResetsAt: r.fiveHourResetsAt ?? null,
     sevenDayResetsAt: r.sevenDayResetsAt ?? null, left: r.reading ? r.left : null, limitedUntil: r.limitedUntil ?? null,
     refreshExpiresAt: r.refreshExpiresAt ?? null, readingAt: r.reading?.at ?? null, checkedAt: r.checkedAt ?? null,
-    inUse: u ? { by: u.by, up: u.up, since: u.since ?? null, lastRiseAt: u.lastRiseAt ?? null } : null,
+    inUse: u ? { by: u.by, up: u.up, since: u.since ?? null, lastRiseAt: u.lastRiseAt ?? null, ...(u.quietMin != null && { quietMin: u.quietMin, freeAfter: u.freeAfter ?? null }) } : null,
+    quiet: r.quiet ? { since: r.quiet.since, free: Boolean(r.quiet.free) } : null,
   };
 }
 

@@ -71,11 +71,24 @@ export function inUseOf(a, now = Date.now()) {
   if (!u || typeof u !== 'object') return null;
   const up = Math.max(1, Math.round(Number(u.up) || 0));
   const since = clockTime(u.since, now);
+  if (Number.isFinite(u.quietMin)) {
+    const tail = `Quiet since ${clockTime(u.lastRiseAt, now)}; counts as free after ${clockTime(u.freeAfter, now)}.`;
+    if (u.by === 'someone-else') return { text: `Quiet for ${u.quietMin} min`, tone: 'wait', detail: `Was in use by someone else (up ${up}% since ${since}). ${tail}` };
+    if (u.by === 'maybe-you') return { text: `Quiet for ${u.quietMin} min`, tone: 'idle', detail: `Was in use, maybe by your own chats (up ${up}% since ${since}). ${tail}` };
+  }
   if (u.by === 'someone-else') {
     return { text: 'In use by someone else', tone: 'wait', detail: `Someone else is on it: up ${up}% since ${since}, last seen rising at ${clockTime(u.lastRiseAt, now)}.` };
   }
   if (u.by === 'maybe-you') return { text: 'In use, maybe by your own chats', tone: 'idle', detail: `Up ${up}% since ${since}, maybe from your own chats.` };
   return null;
+}
+
+// The no-change line for an account that is not flagged: null | "No usage change since 1:40 PM." | "Looks free: no usage change since ...".
+export function quietText(a, now = Date.now()) {
+  const q = a?.quiet;
+  if (!q || msOf(q.since) == null) return null;
+  const t = clockTime(q.since, now);
+  return q.free ? `Looks free: no usage change since ${t}.` : `No usage change since ${t}.`;
 }
 
 // "Checked 5m ago" when the server has checked this account's usage, else null.

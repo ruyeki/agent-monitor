@@ -4,7 +4,7 @@ import { useNow, useThrottledTick } from '../hooks.js';
 import { relativeTime } from '../lib/time.js';
 import { addAccount, cancelSignIn, getAccounts, refreshUsage, sendCode, switchAccount } from './accountsApi.js';
 import {
-  NAME, checkedText, dayDate, inUseOf, meterTone, needsAutoRefresh, resetsIn, signInHref, signInRunning, signInText, statusOf, switchBlock,
+  NAME, checkedText, dayDate, inUseOf, meterTone, needsAutoRefresh, quietText, resetsIn, signInHref, signInRunning, signInText, statusOf, switchBlock,
 } from './accountsLib.js';
 import './accounts.css';
 
@@ -32,6 +32,7 @@ function AccountCard({ a, view }) {
   const { now, enabled, liveRuns, refreshing, switching, onSwitch, error, result } = view;
   const status = statusOf(a, now);
   const inUse = inUseOf(a, now);
+  const quiet = quietText(a, now);
   const checked = checkedText(a, now);
   const hasReading = a.readingAt != null;
   const blocked = switchBlock(a, { now, refreshing });
@@ -68,6 +69,7 @@ function AccountCard({ a, view }) {
         </p>
       )}
       {inUse && <p className="acct-facts acct-busy">{inUse.detail}</p>}
+      {quiet && <p className="acct-facts acct-quiet">{quiet}</p>}
       {checked && <p className="acct-facts acct-checked">{checked}</p>}
       {result && (
         <p className={result.ok ? 'acct-result ok' : 'acct-result bad'}>

@@ -174,11 +174,13 @@ test('a rise of exactly 1.0 is flagged and up is at least 1', async (t) => {
   assert.equal(inUse(w).up, 1);
 });
 
-test('the flag clears on the first later check without a rise', async (t) => {
+test('the flag clears after 60 minutes of quiet checks (it cools until then)', async (t) => {
   const w = bw(t);
   await twoChecks(w, LEVELS(20), LEVELS(24));
   assert.equal(inUse(w).by, 'someone-else');
   w.set(LEVELS(24));
+  for (let i = 0; i < 5; i++) await w.tick();
+  assert.equal(inUse(w).by, 'someone-else', '50 min quiet: still cooling');
   await w.tick();
   assert.equal(inUse(w), null);
 });
@@ -298,7 +300,8 @@ test('(c) the first check after a restart cannot rule out your own use: maybe-ow
   assert.equal(lab().by, 'someone-else', 'now fully watched: this rise has no explanation');
   w.time.now += 10 * MIN;
   await m2.checkNow();
-  assert.equal(lab(), null);
+  assert.equal(lab().by, 'someone-else', 'one quiet check later: still cooling, not free yet');
+  assert.equal(lab().quietMin, 10);
 });
 
 // ---- chats ----

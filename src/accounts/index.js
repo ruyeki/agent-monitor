@@ -11,7 +11,7 @@ import { usageLeft, windowPct, limitedUntil, isAvailable, pickBest as best, attr
 import { recordWindows } from './record.js';
 import { refreshLogin, checkLogin, signIn, liveReading } from './refresh.js';
 import { startSignIn as beginSignIn } from './signin.js';
-import { judge, inUseOf, accountsSince, addLive } from './busy.js';
+import { judge, inUseOf, quietOf, accountsSince, addLive } from './busy.js';
 import { guardReal } from './paths.js';
 
 const DUPLICATE_MS = 120_000;
@@ -103,12 +103,15 @@ export function createAccounts({
       const until = limitedUntil(limit);
       const pct = (w) => (w ? windowPct(w, now) : null);
       const resets = (w) => (Number.isFinite(w?.resets_at) && w.resets_at * 1000 > now ? w.resets_at * 1000 : null);
+      const available = isAvailable({ name, saved: Boolean(a.savedAt), usage: { reading, limit } }, now);
+      const exp = toMs(a.refreshExpiresAt);
+      const ctx = { live: name === active, usable: available && !(exp != null && exp <= now) }; // limited or no login: no quiet line
       return {
         name, email: a.email ?? null, accountUuid: a.accountUuid, active: name === active, saved: Boolean(a.savedAt), reading, limit,
         fiveHour: pct(reading?.five_hour), sevenDay: pct(reading?.seven_day), fiveHourResetsAt: resets(reading?.five_hour),
         sevenDayResetsAt: resets(reading?.seven_day), left: usageLeft(reading, now), limitedUntil: until != null && now < until ? until : null,
-        available: isAvailable({ name, saved: Boolean(a.savedAt), usage: { reading, limit } }, now),
-        refreshExpiresAt: a.refreshExpiresAt ?? null, checkedAt: isoOrNull(busy[name]?.checkedAt), inUse: inUseOf(busy[name]),
+        available,
+        refreshExpiresAt: a.refreshExpiresAt ?? null, checkedAt: isoOrNull(busy[name]?.checkedAt), inUse: inUseOf(busy[name], ctx), quiet: quietOf(busy[name], now, ctx),
       };
     });
   }

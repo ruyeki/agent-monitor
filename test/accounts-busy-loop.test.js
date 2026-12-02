@@ -88,7 +88,7 @@ test('checkNow: every account, one claude at a time; saved logins used as they a
 
   const b = x.busy();
   assert.deepEqual(Object.keys(b).sort(), ['lab', 'orders', 'ryan']);
-  assert.deepEqual(b.lab, { base: { pct: 10, resetsAt: R5, at: iso(NOW) }, checkedAt: iso(NOW), verdict: null, since: null, up: null, lastRiseAt: null });
+  assert.deepEqual(b.lab, { base: { pct: 10, resetsAt: R5, at: iso(NOW) }, checkedAt: iso(NOW), quietSince: iso(NOW), verdict: null, since: null, up: null, lastRiseAt: null });
   for (const row of x.m.list()) {
     assert.equal(row.checkedAt, iso(NOW));
     assert.equal(row.inUse, null);
@@ -156,11 +156,11 @@ test('checkNow: a second call joins the running one; close() stops the loop befo
   assert.deepEqual(await x.m.checkNow(), OK3, 'a later check runs in full');
 });
 
-test('rise rule: a rise nobody explains is someone else; it sticks until a check with no rise; list and accountView show it', async (t) => {
+test('rise rule: a rise nobody explains is someone else; it sticks through a 60-minute quiet cool-down; list and accountView show it', async (t) => {
   const x = busyWorld(t);
   assert.deepEqual(await twoChecks(x, { ryan: 20, lab: 10, orders: 30 }, { ryan: 20.4, lab: 14, orders: 30 }), { lab: 'other', orders: null, ryan: null });
   assert.deepEqual(x.busy().lab, {
-    base: { pct: 14, resetsAt: R5, at: iso(NOW + 10 * MIN) }, checkedAt: iso(NOW + 10 * MIN), verdict: 'other', since: iso(NOW), up: 4, lastRiseAt: iso(NOW + 10 * MIN),
+    base: { pct: 14, resetsAt: R5, at: iso(NOW + 10 * MIN) }, checkedAt: iso(NOW + 10 * MIN), verdict: 'other', since: iso(NOW), up: 4, lastRiseAt: iso(NOW + 10 * MIN), quietSince: iso(NOW + 10 * MIN),
   });
   const row = x.m.list().find((r) => r.name === 'lab');
   assert.deepEqual(row.inUse, { by: 'someone-else', up: 4, since: iso(NOW), lastRiseAt: iso(NOW + 10 * MIN) });
@@ -179,7 +179,8 @@ test('rise rule: a rise nobody explains is someone else; it sticks until a check
   setReadings(x, { ryan: 20.4, lab: 16.5, orders: 30 });
   await x.m.checkNow();
   const quiet = x.m.list().find((r) => r.name === 'lab');
-  assert.equal(quiet.inUse, null, 'a check with no rise clears it');
+  assert.deepEqual(quiet.inUse, { by: 'someone-else', up: 6, since: iso(NOW), lastRiseAt: iso(NOW + 20 * MIN), quietMin: 10, freeAfter: iso(NOW + 80 * MIN) }, 'a check with no rise starts the cool-down');
+  assert.equal(quiet.quiet, null, 'flagged: no quiet line');
   assert.equal(quiet.checkedAt, iso(NOW + 30 * MIN));
 });
 
@@ -319,6 +320,29 @@ test('startSync: the check runs every checkMs; checkMs 0 or AGENT_MONITOR_BUSY_C
   assert.equal(zero.calls().length, 0);
   assert.equal(off.calls().length, 0);
   assert.equal(fs.existsSync(zero.busyFile) || fs.existsSync(off.busyFile), false);
+});
+
+test('cool-down: a cooling account is still avoided by handleLimit/pickBest, and is picked again after 60 min of quiet checks', async (t) => {
+  const x = busyWorld(t);
+  await twoChecks(x, { ryan: 20, lab: 10, orders: 30 }, { ryan: 20, lab: 14, orders: 30 }); // lab rises at NOW + 10 min
+  assert.equal(x.m.pickBest({ exclude: ['ryan'] }), 'orders', 'lab is flagged');
+  for (let i = 2; i <= 5; i++) { // quiet checks up to 50 min after the rise
+    x.time.now = NOW + (10 + i * 10) * MIN;
+    setReadings(x, { ryan: 20, lab: 14, orders: 30 });
+    await x.m.checkNow();
+  }
+  const cooling = x.m.list().find((r) => r.name === 'lab');
+  assert.equal(cooling.inUse.quietMin, 50);
+  assert.equal(accountView(cooling).inUse.freeAfter, iso(NOW + 70 * MIN));
+  assert.equal(cooling.quiet, null);
+  assert.equal(x.m.pickBest({ exclude: ['ryan'] }), 'orders', 'still avoided while cooling');
+  x.time.now = NOW + 70 * MIN;
+  await x.m.checkNow();
+  const free = x.m.list().find((r) => r.name === 'lab');
+  assert.equal(free.inUse, null);
+  assert.deepEqual(free.quiet, { since: iso(NOW + 10 * MIN), free: true });
+  assert.deepEqual(accountView(free).quiet, { since: iso(NOW + 10 * MIN), free: true });
+  assert.equal(x.m.pickBest({ exclude: ['ryan'] }), 'lab', 'lab has the most left and is no longer flagged');
 });
 
 test('handleLimit: prefers an account nobody else seems to be on; all flagged -> the best flagged one, with someoneElse', async (t) => {

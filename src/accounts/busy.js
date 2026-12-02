@@ -4,6 +4,8 @@
 import { toMs, normWindow } from './usage.js';
 
 export const RISE_MIN = 1; // percentage points: smaller rises are noise (and the check's own tiny Haiku call)
+export const QUIET_MS = 60 * 60_000; // a flagged account counts as free only after this long without a rise
+const FRESH_MS = 20 * 60_000; // two check intervals: an older last good check says nothing about now
 const HISTORY_MAX = 50;
 const HISTORY_DAYS = 7;
 const EMPTY = { base: null, checkedAt: null, verdict: null, since: null, up: null, lastRiseAt: null };
@@ -30,19 +32,39 @@ export function judge(prev, five, t1, maybeOwn) {
   const base = { pct: w.used_percentage, resetsAt: w.resets_at, at };
   const t0 = toMs(old.base?.at);
   const rise = t0 == null ? null : riseOf({ used_percentage: old.base.pct, resets_at: old.base.resetsAt ?? null }, w);
-  if (rise == null || rise < RISE_MIN) return { ...EMPTY, base, checkedAt: at }; // first reading, or no rise: clears the flag
-  const streak = old.verdict === 'other' || old.verdict === 'maybe-own';
+  if (rise == null) return { ...EMPTY, base, checkedAt: at, quietSince: at }; // first reading: the quiet clock starts
+  const streak = old.verdict === 'other' || old.verdict === 'maybe-own'; // rising or cooling: one episode
+  if (rise < RISE_MIN) {
+    const quietSince = old.quietSince ?? old.base.at; // #2571-era entries have none
+    if (streak && t1 - toMs(quietSince) < QUIET_MS) return { ...old, base, checkedAt: at, quietSince }; // cooling: the flag stays
+    return { ...EMPTY, base, checkedAt: at, quietSince };
+  }
   return {
-    base, checkedAt: at, verdict: old.verdict === 'other' || !maybeOwn(t0) ? 'other' : 'maybe-own', // 'other' sticks until a no-rise check
-    since: streak && old.since ? old.since : iso(t0), up: round2((streak && Number.isFinite(old.up) ? old.up : 0) + rise), lastRiseAt: at,
+    base, checkedAt: at, verdict: old.verdict === 'other' || !maybeOwn(t0) ? 'other' : 'maybe-own', // 'other' sticks for the whole episode
+    since: streak && old.since ? old.since : iso(t0), up: round2((streak && Number.isFinite(old.up) ? old.up : 0) + rise), lastRiseAt: at, quietSince: at,
   };
 }
 
-// A busy.json entry -> the page's inUse: null | {by, up (whole points, at least 1), since, lastRiseAt}.
-export function inUseOf(e) {
+// A busy.json entry -> the page's inUse: null | {by, up (whole points, at least 1), since, lastRiseAt}. While cooling (the last
+// good check showed no rise) it adds quietMin and freeAfter; the live account (today's behaviour: your own chats run on it) and an unusable one show none.
+export function inUseOf(e, { live = false, usable = true } = {}) {
   const by = e?.verdict === 'other' ? 'someone-else' : e?.verdict === 'maybe-own' ? 'maybe-you' : null;
   if (!by) return null;
-  return { by, up: Math.max(1, Math.round(Number.isFinite(e.up) ? e.up : 0)), since: e.since ?? null, lastRiseAt: e.lastRiseAt ?? null };
+  const u = { by, up: Math.max(1, Math.round(Number.isFinite(e.up) ? e.up : 0)), since: e.since ?? null, lastRiseAt: e.lastRiseAt ?? null };
+  const okAt = toMs(e.base?.at);
+  const rose = toMs(e.lastRiseAt);
+  if (okAt == null || rose == null || okAt <= rose) return u;
+  if (live || !usable) return null;
+  return { ...u, quietMin: Math.floor((okAt - rose) / 60_000), freeAfter: iso(rose + QUIET_MS) };
+}
+
+// An unflagged entry -> null | {since, free}: usage has not changed since `since`; free once that is QUIET_MS (by good checks).
+// null when flagged, live, unusable or the last good check is stale.
+export function quietOf(e, now, { live = false, usable = true } = {}) {
+  const okAt = toMs(e?.base?.at);
+  if (okAt == null || e.verdict || live || !usable || now - okAt > FRESH_MS) return null;
+  const since = e.quietSince ?? e.base.at;
+  return { since, free: okAt - toMs(since) >= QUIET_MS };
 }
 
 // The accountUuids a chat started at startedAt could be on: the live login then and every later one (a running chat can

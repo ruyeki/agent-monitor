@@ -1,7 +1,7 @@
 // The "someone else is using it" rule (src/accounts/busy.js) and pickBest's preference: pure functions, no I/O.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { riseOf, judge, inUseOf, accountsSince, pruneHistory, addLive, RISE_MIN } from '../src/accounts/busy.js';
+import { riseOf, judge, inUseOf, quietOf, accountsSince, pruneHistory, addLive, RISE_MIN, QUIET_MS } from '../src/accounts/busy.js';
 import { pickBest } from '../src/accounts/usage.js';
 import { NOW, DAY, win, secs } from './accounts-helpers.js';
 
@@ -33,7 +33,7 @@ test('riseOf: under 1 point does not count; 6.1 -> 7.1 is exactly 1 after roundi
 
 test('judge: the first reading only stores the base; no 5-hour window only stamps checkedAt', () => {
   const t1 = NOW;
-  assert.deepEqual(judge(undefined, win(12, R), t1, never), { base: base(12, R, t1), checkedAt: iso(t1), verdict: null, since: null, up: null, lastRiseAt: null });
+  assert.deepEqual(judge(undefined, win(12, R), t1, never), { base: base(12, R, t1), checkedAt: iso(t1), verdict: null, since: null, up: null, lastRiseAt: null, quietSince: iso(t1) });
   const flagged = { base: base(12, R, NOW - 10 * MIN), checkedAt: iso(NOW - 10 * MIN), verdict: 'other', since: iso(NOW - 20 * MIN), up: 3, lastRiseAt: iso(NOW - 10 * MIN) };
   assert.deepEqual(judge(flagged, null, t1, never), { ...flagged, checkedAt: iso(t1) });
   assert.deepEqual(judge(undefined, null, t1, never), { base: null, checkedAt: iso(t1), verdict: null, since: null, up: null, lastRiseAt: null });
@@ -45,19 +45,20 @@ test('judge: a rise nobody explains is other; one Ryan could explain is maybe-ow
   let asked;
   const other = judge(prev, win(14, R), NOW, (t) => { asked = t; return false; });
   assert.equal(asked, t0);
-  assert.deepEqual(other, { base: base(14, R, NOW), checkedAt: iso(NOW), verdict: 'other', since: iso(t0), up: 4, lastRiseAt: iso(NOW) });
+  assert.deepEqual(other, { base: base(14, R, NOW), checkedAt: iso(NOW), verdict: 'other', since: iso(t0), up: 4, lastRiseAt: iso(NOW), quietSince: iso(NOW) });
   assert.equal(judge(prev, win(14, R), NOW, () => true).verdict, 'maybe-own');
   assert.equal(judge(prev, win(10.5, R), NOW, never).verdict, null, 'under 1 point: no flag');
 });
 
-test('judge: a streak keeps since and adds up; other sticks until a check with no rise; maybe-own turns other', () => {
+test('judge: a streak keeps since and adds up; other sticks through the cool-down; maybe-own turns other', () => {
   const t0 = NOW - 20 * MIN;
   const t1 = NOW - 10 * MIN;
   const first = judge({ base: base(10, R, t0) }, win(13, R), t1, () => false);
   const second = judge(first, win(15.5, R), NOW, never); // already other: Ryan's use is not even asked about
-  assert.deepEqual(second, { base: base(15.5, R, NOW), checkedAt: iso(NOW), verdict: 'other', since: iso(t0), up: 5.5, lastRiseAt: iso(NOW) });
-  const quiet = judge(second, win(15.9, R), NOW + 10 * MIN, never);
-  assert.deepEqual(quiet, { base: base(15.9, R, NOW + 10 * MIN), checkedAt: iso(NOW + 10 * MIN), verdict: null, since: null, up: null, lastRiseAt: null });
+  assert.deepEqual(second, { base: base(15.5, R, NOW), checkedAt: iso(NOW), verdict: 'other', since: iso(t0), up: 5.5, lastRiseAt: iso(NOW), quietSince: iso(NOW) });
+  const quiet = judge(second, win(15.9, R), NOW + 10 * MIN, never); // quiet under 60 min: cooling keeps the flag
+  assert.deepEqual(quiet, { ...second, base: base(15.9, R, NOW + 10 * MIN), checkedAt: iso(NOW + 10 * MIN) });
+  assert.equal(judge(quiet, win(15.9, R), NOW + QUIET_MS, never).verdict, null, '60 min after the last rise: free');
 
   const own = judge({ base: base(10, R, t0) }, win(12, R), t1, () => true);
   assert.equal(own.verdict, 'maybe-own');
@@ -66,10 +67,10 @@ test('judge: a streak keeps since and adds up; other sticks until a check with n
   assert.equal(judge(own, win(14, R), NOW, () => true).verdict, 'maybe-own');
 });
 
-test('judge: a window reset between checks clears the flag; a new window with use is a rise', () => {
+test('judge: a window reset between checks is no rise (the flag cools, it is not cleared); a new window with use is a rise', () => {
   const t0 = NOW - 10 * MIN;
-  const flagged = { base: base(60, R, t0), verdict: 'other', since: iso(t0 - 10 * MIN), up: 5, lastRiseAt: iso(t0) };
-  assert.equal(judge(flagged, win(2, R2), NOW, never).verdict, null);
+  const flagged = { base: base(60, R, t0), verdict: 'other', since: iso(t0 - 10 * MIN), up: 5, lastRiseAt: iso(t0), quietSince: iso(t0) };
+  assert.equal(judge(flagged, win(2, R2), NOW, never).verdict, 'other');
   const r = judge({ base: base(60, R, t0) }, win(70, R2), NOW, () => false);
   assert.deepEqual([r.verdict, r.up], ['other', 70]);
 });
@@ -81,6 +82,83 @@ test('inUseOf: verdicts become by; up is whole points and at least 1', () => {
   assert.deepEqual(inUseOf({ verdict: 'maybe-own', up: 1, since: 'a', lastRiseAt: 'b' }), { by: 'maybe-you', up: 1, since: 'a', lastRiseAt: 'b' });
   assert.equal(inUseOf({ verdict: 'other', up: 0.6 }).up, 1);
   assert.equal(inUseOf({ verdict: 'other', up: 'junk' }).up, 1);
+});
+
+// ---- quiet cool-down ----
+const T0 = NOW;
+const rose = () => judge({ base: base(10, R, T0 - 10 * MIN) }, win(14, R), T0, () => false); // a rise at T0
+const cool = (e, n, pct = 14) => { for (let i = 1; i <= n; i++) e = judge(e, win(pct, R), T0 + i * 10 * MIN, never); return e; };
+
+test('judge: a rise starts the quiet clock; quiet under 60 min keeps verdict, since, up and lastRiseAt', () => {
+  const e = rose();
+  assert.equal(e.quietSince, iso(T0));
+  const c = cool(e, 5);
+  assert.deepEqual([c.verdict, c.since, c.up, c.lastRiseAt, c.quietSince], ['other', e.since, 4, iso(T0), iso(T0)]);
+  assert.deepEqual(inUseOf(c), { by: 'someone-else', up: 4, since: e.since, lastRiseAt: iso(T0), quietMin: 50, freeAfter: iso(T0 + QUIET_MS) });
+  assert.equal(quietOf(c, T0 + 50 * MIN), null, 'flagged: no quiet line');
+});
+
+test('judge: 60 minutes of quiet clears the flag; quietOf then says free', () => {
+  const c = cool(rose(), 6);
+  assert.equal(c.verdict, null);
+  assert.equal(inUseOf(c), null);
+  assert.deepEqual(quietOf(c, T0 + QUIET_MS), { since: iso(T0), free: true });
+});
+
+test('judge: a window reset during the cool-down does not restart it', () => {
+  const e = cool(rose(), 2);
+  const r = judge(e, win(1, R2), T0 + 30 * MIN, never);
+  assert.deepEqual([r.verdict, r.quietSince], ['other', iso(T0)]);
+  assert.equal(judge(r, win(1, R2), T0 + QUIET_MS, never).verdict, null);
+});
+
+test('judge: a check with no reading neither restarts nor advances the quiet clock', () => {
+  const e = cool(rose(), 2);
+  const n = judge(e, null, T0 + 3 * 10 * MIN, never);
+  assert.deepEqual(n, { ...e, checkedAt: iso(T0 + 30 * MIN) });
+  assert.equal(judge(n, win(14, R), T0 + 50 * MIN, never).verdict, 'other', 'the clock still runs from the rise');
+  assert.equal(inUseOf(n).quietMin, 20, 'measured to the last good check');
+});
+
+test('judge: a new rise during the cool-down restarts it as one episode', () => {
+  const e = cool(rose(), 3);
+  const r = judge(e, win(16, R), T0 + 40 * MIN, never);
+  assert.deepEqual([r.verdict, r.since, r.up, r.quietSince, r.lastRiseAt], ['other', e.since, 6, iso(T0 + 40 * MIN), iso(T0 + 40 * MIN)]);
+  assert.equal(inUseOf(r).quietMin, undefined, 'rising again: the plain shape');
+});
+
+test('quietOf: never rising shows "no change" until 60 min of checks, then free; flagged-free uses the last rise', () => {
+  let e = judge(undefined, win(10, R), T0, never);
+  assert.deepEqual(quietOf(e, T0), { since: iso(T0), free: false });
+  e = judge(e, win(10, R), T0 + 50 * MIN, never);
+  assert.deepEqual(quietOf(e, T0 + 50 * MIN), { since: iso(T0), free: false });
+  e = judge(e, win(10, R), T0 + QUIET_MS, never);
+  assert.deepEqual(quietOf(e, T0 + QUIET_MS), { since: iso(T0), free: true });
+});
+
+test('quietOf: stale (over 20 min since the last good check) is null; live and unusable hide cooling and quiet', () => {
+  const e = judge(undefined, win(10, R), T0, never);
+  assert.notEqual(quietOf(e, T0 + 20 * MIN), null);
+  assert.equal(quietOf(e, T0 + 20 * MIN + 1), null);
+  assert.equal(quietOf(undefined, T0), null);
+  assert.equal(quietOf({ base: null }, T0), null);
+  assert.equal(quietOf(e, T0, { live: true }), null);
+  assert.equal(quietOf(e, T0, { usable: false }), null);
+  const c = cool(rose(), 2);
+  assert.equal(inUseOf(c, { live: true }), null);
+  assert.equal(inUseOf(c, { usable: false }), null);
+  const r = rose();
+  assert.equal(inUseOf(r, { live: true }).by, 'someone-else', 'rising at the last check: shown as today');
+});
+
+test('a #2571-era entry without quietSince: the quiet clock starts at its base time', () => {
+  const old = { base: base(10, R, T0), checkedAt: iso(T0), verdict: null, since: null, up: null, lastRiseAt: null };
+  assert.deepEqual(quietOf(old, T0), { since: iso(T0), free: false });
+  const next = judge(old, win(10, R), T0 + QUIET_MS, never);
+  assert.equal(next.quietSince, iso(T0));
+  assert.equal(quietOf(next, T0 + QUIET_MS).free, true);
+  const flagged = { ...old, base: base(14, R, T0 + 10 * MIN), verdict: 'other', since: iso(T0), up: 4, lastRiseAt: iso(T0 + 10 * MIN) };
+  assert.equal(judge(flagged, win(14, R), T0 + 20 * MIN, never).quietSince, iso(T0 + 10 * MIN), 'falls back to the base time');
 });
 
 test('accountsSince: a chat started before a switch could be on the old and the new account, one after only the new', () => {
