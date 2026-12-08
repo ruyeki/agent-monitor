@@ -15,7 +15,7 @@ const REPO = path.resolve(import.meta.dirname, '..');
 const { createMedia } = await import(pathToFileURL(path.join(REPO, 'src/media.js')).href);
 
 const run = { id: 'r1', stage: 'implement' };
-const store = { getRun: (id) => (id === 'r1' ? run : null), mediaBytes: () => 0, summary: () => ({ active: [] }), addMedia: () => {} };
+const store = { getRun: (id) => (id === 'r1' ? run : null), mediaBytes: () => 0, mediaCount: () => 0, summary: () => ({ active: [] }), addMedia: () => {} };
 const dataDir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'am-wh-'));
 
 test('UNC and device paths are refused before the monitor touches them', async () => {

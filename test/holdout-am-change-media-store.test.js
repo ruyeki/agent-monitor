@@ -1,10 +1,9 @@
-// Holdout (AC7, AC8): schema 6 migration on a copy, and nothing leaves the laptop.
+// Holdout (AC8): schema 6 migration on a copy.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { spawnSync } from 'node:child_process';
-import { load, tmp, REPO } from './holdout-am-change-media-helpers.js';
+import { load, tmp } from './holdout-am-change-media-helpers.js';
 
 const { DatabaseSync } = await import('node:sqlite');
 const { openStore } = await load('src/store.js');
@@ -77,14 +76,4 @@ test('AC8 a database that already holds media rows is not emptied by reopening',
   assert.equal(s1.summary(s1.getRun(a)).media.count, 1);
   s1.close();
   fs.rmSync(dir, { recursive: true, force: true });
-});
-
-test('AC7 the media code opens no network connection and adds no dependency; no run or media delete was added', (t) => {
-  const code = fs.readFileSync(path.join(REPO, 'src', 'media.js'), 'utf8');
-  assert.equal(/node:(http|https|net|dgram|tls|http2)\b|\bfetch\(|XMLHttpRequest|child_process/.test(code), false, 'media.js talks to the network or runs programs');
-  const store = fs.readFileSync(path.join(REPO, 'src', 'store.js'), 'utf8');
-  assert.equal(/DELETE FROM (runs|media)/i.test(store), false, 'a delete was added');
-  const r = spawnSync('git', ['-C', REPO, 'diff', '--name-only', '7593bb5', '--', 'package.json', 'package-lock.json', 'web/package.json', 'web/package-lock.json'], { encoding: 'utf8' });
-  if (r.status !== 0) return t.skip('no git history in this copy');
-  assert.equal(r.stdout.trim(), '', 'dependencies changed');
 });

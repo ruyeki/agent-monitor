@@ -128,6 +128,26 @@ test('log adds a timeline entry and updates the note without moving the run, als
   assert.deepEqual([s.logRun('a', 'after').run.stage, s.getRun('a').status], ['done', 'done']);
 });
 
+test('stageNote is the note of the newest stage completion; log and escalate do not replace it', () => {
+  const s = open();
+  s.startRun({ title: 'A' });
+  const stageNote = () => s.summary(s.getRun('a')).stageNote;
+  assert.equal(stageNote(), null, 'the start marker is not a stage note');
+  s.completeStage('a', { stage: 'frame', outcome: 'pass', note: 'Questions:\n1. Which tab?' });
+  s.logRun('a', 'waiting on Ryan');
+  const r = s.summary(s.getRun('a'));
+  assert.deepEqual([r.status, r.stage, r.note, r.stageNote], ['waiting', 'gate1', 'waiting on Ryan', 'Questions:\n1. Which tab?']);
+  s.respond('a', { action: 'Agree spec' });
+  s.escalate('a', 'Stuck: which database?');
+  s.respond('a', { action: 'Resume' });
+  s.completeStage('a', { stage: 'plan', outcome: 'done' });
+  assert.equal(stageNote(), 'Questions:\n1. Which tab?', 'the escalation question and a completion without a note leave it');
+  advance(s, 'a', 'report');
+  s.completeStage('a', { stage: 'report', outcome: 'done', note: 'PRD summary' });
+  s.logRun('a', 'Codex hand-off is off');
+  assert.deepEqual([s.getRun('a').stage, stageNote()], ['gate2', 'PRD summary']);
+});
+
 test('detail: visits, per-node visits and time, run duration', () => {
   const s = open();
   s.startRun({ title: 'A' });

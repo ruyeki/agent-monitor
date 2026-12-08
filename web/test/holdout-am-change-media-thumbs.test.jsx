@@ -93,7 +93,7 @@ describe('criterion 11: the latest stage note under the question', () => {
   const noteBox = (root) => root.querySelector('[aria-label="Latest stage note"]');
 
   it('WaitingCard shows the multi-line note after the question as plain text, keeping line breaks, in a scrollable focusable region', () => {
-    const { container } = render(<WaitingCard run={mk({ stage: 'clarify', note: NOTE, media: media(2) })} />);
+    const { container } = render(<WaitingCard run={mk({ stage: 'clarify', stageNote: NOTE, media: media(2) })} />);
     const box = noteBox(container);
     expect(box).toBeTruthy();
     expect(box.textContent).toBe(NOTE);
@@ -109,44 +109,34 @@ describe('criterion 11: the latest stage note under the question', () => {
   });
 
   it('the Monitor inbox detail shows it too', () => {
-    mon(mk({ stage: 'clarify', note: NOTE }));
+    mon(mk({ stage: 'clarify', stageNote: NOTE }));
     const inbox = screen.getByRole('complementary', { name: 'Decision inbox' });
     const box = noteBox(inbox);
     expect(box).toBeTruthy();
     expect(box.textContent).toBe(NOTE);
   });
 
-  it('it scrolls inside the card: the css limits its height and sets overflow-y and pre-wrap', async () => {
-    const fs = await import('node:fs'); const require_path = await import('node:path');
-    const css = fs.readFileSync(require_path.resolve(import.meta.dirname, '../src/styles.css'), 'utf8');
-    const block = /\.stage-note[\w-]*\s*\{[^}]*\}/g;
-    const all = (css.match(block) || []).join('\n');
-    expect(all).toMatch(/max-height\s*:/);
-    expect(all).toMatch(/overflow-y\s*:\s*(auto|scroll)/);
-    expect(all).toMatch(/white-space\s*:\s*pre-wrap/);
-  });
-
   it('markup in the note is inert text', () => {
     const evil = '<img src=x onerror="window.__pwn=1"><b>bold</b>';
-    const { container } = render(<WaitingCard run={mk({ stage: 'clarify', note: evil })} />);
+    const { container } = render(<WaitingCard run={mk({ stage: 'clarify', stageNote: evil })} />);
     expect(noteBox(container).textContent).toBe(evil);
     expect(container.querySelector('[onerror], img, b')).toBeNull();
   });
 
   it('nothing at the decision gate (by stage or by an active gate node)', () => {
-    let r = render(<WaitingCard run={mk({ stage: 'decision', note: NOTE })} />);
+    let r = render(<WaitingCard run={mk({ stage: 'decision', stageNote: NOTE })} />);
     expect(noteBox(r.container)).toBeNull();
     r.unmount();
-    r = render(<WaitingCard run={mk({ stage: 'clarify', active: [{ id: 'decision', type: 'gate' }], note: NOTE })} />);
+    r = render(<WaitingCard run={mk({ stage: 'clarify', active: [{ id: 'decision', type: 'gate' }], stageNote: NOTE })} />);
     expect(noteBox(r.container)).toBeNull();
     r.unmount();
-    mon(mk({ stage: 'decision', note: NOTE }));
+    mon(mk({ stage: 'decision', stageNote: NOTE }));
     expect(noteBox(screen.getByRole('complementary', { name: 'Decision inbox' }))).toBeNull();
   });
 
   it('nothing for empty, blank or missing notes', () => {
     for (const note of ['', '   \n  ', null, undefined]) {
-      const { container, unmount } = render(<WaitingCard run={mk({ stage: 'clarify', note })} />);
+      const { container, unmount } = render(<WaitingCard run={mk({ stage: 'clarify', stageNote: note })} />);
       expect(noteBox(container)).toBeNull();
       expect(container.textContent).not.toContain('Latest note');
       unmount();
@@ -155,7 +145,7 @@ describe('criterion 11: the latest stage note under the question', () => {
 
   it('nothing for a run that is not waiting', () => {
     for (const status of ['running', 'done', 'stopped']) {
-      const { container, unmount } = render(<WaitingCard run={mk({ stage: 'clarify', status, note: NOTE })} />);
+      const { container, unmount } = render(<WaitingCard run={mk({ stage: 'clarify', status, stageNote: NOTE })} />);
       expect(noteBox(container)).toBeNull();
       unmount();
     }

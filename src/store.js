@@ -216,6 +216,7 @@ export function openStore(dataDir) {
       round: r.round, maxRounds: wf.loop.maxRounds, status: r.status, verdict: r.verdict, ask: r.ask,
       actions: gate ? gate.actions.map(({ label }) => (endsRun(wf, gate, label) ? { label, ends: true } : { label })) : [], textField: !!gate?.textField,
       note: r.note, createdAt: r.created_at, updatedAt: r.updated_at, endedAt: r.ended_at,
+      stageNote: q("SELECT note FROM run_events WHERE run_id = ? AND kind = 'stage' AND verdict IS NOT NULL AND note <> '' ORDER BY id DESC LIMIT 1").get(r.id)?.note ?? null,
       provider: r.provider ?? 'claude', codexThreadId: r.codex_thread_id, limitAt: r.limit_at, resetsAt: r.resets_at, limitSource: r.limit_source,
       claudeAccount: runAccount(r.id)?.account ?? null,
       media: { count: q('SELECT COUNT(*) AS n FROM media WHERE run_id = ?').get(r.id).n, images: q("SELECT id, caption FROM media WHERE run_id = ? AND kind = 'image' ORDER BY at DESC, rowid DESC LIMIT 3").all(r.id) },

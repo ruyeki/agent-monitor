@@ -23,14 +23,13 @@ test('a failed DB insert leaves no stored file behind', async () => {
   fs.writeFileSync(file, PNG);
   const run = { id: 'r1', stage: 'implement' };
   const store = {
-    getRun: (id) => (id === 'r1' ? run : null), mediaBytes: () => 0, summary: () => ({ active: [] }),
+    getRun: (id) => (id === 'r1' ? run : null), mediaBytes: () => 0, mediaCount: () => 0, summary: () => ({ active: [] }),
     addMedia: () => { throw Object.assign(new Error('database is locked'), { code: 'ERR_SQLITE_ERROR' }); },
   };
   const media = createMedia({ store, dataDir });
   const r = await media.attach({ run: 'r1', path: file, caption: 'cap' });
   assert.ok(r.error, 'the attach reports a failure');
-  const dir = path.join(dataDir, 'media', 'r1');
-  const left = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  const left = fs.readdirSync(path.join(dataDir, 'media', 'r1'));
   assert.deepEqual(left, [], `orphan file(s) with no DB row: ${left.join(', ')}`);
 });
 

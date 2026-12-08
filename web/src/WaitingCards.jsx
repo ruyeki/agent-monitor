@@ -34,7 +34,7 @@ export function Ask({ text }) {
 // The latest stage note (clarifying questions, PRD summary) while the run waits at a gate. Plain text only.
 export function StageNote({ run }) {
   const gate = run.active?.find((a) => a.type === 'gate')?.id ?? run.stage;
-  const note = typeof run.note === 'string' ? run.note : '';
+  const note = typeof run.stageNote === 'string' ? run.stageNote : '';
   if (run.status !== 'waiting' || gate === 'decision' || !note.trim()) return null;
   return (
     <div className="stage-note">

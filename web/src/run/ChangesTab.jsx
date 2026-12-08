@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Ago } from '../Ago.jsx';
-import { getMedia, mediaUrl } from '../api.js';
+import { getMedia } from '../api.js';
 import { useThrottledTick } from '../hooks.js';
 import { agentLabels } from '../lib/crew.js';
 
@@ -31,7 +31,7 @@ function Viewer({ item, onClose }) {
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div className="card media-viewer-box">
-        <img src={item.url || mediaUrl(item.id)} alt={caption} />
+        <img src={item.url} alt={caption} />
         <p id="media-viewer-caption">{caption}</p>
         <button ref={close} type="button" onClick={onClose}>
           Close
@@ -93,7 +93,7 @@ export function ChangesTab({ detail, tick = 0 }) {
                 return (
                   <li key={m.id} className="media-item" data-kind={m.kind}>
                     {m.kind === 'video' ? (
-                      <video controls preload="metadata" src={m.url || mediaUrl(m.id)} aria-label={caption} />
+                      <video controls preload="metadata" src={m.url} aria-label={caption} />
                     ) : (
                       <button
                         type="button"
@@ -103,7 +103,7 @@ export function ChangesTab({ detail, tick = 0 }) {
                           setOpen(m);
                         }}
                       >
-                        <img src={m.url || mediaUrl(m.id)} alt={caption} loading="lazy" />
+                        <img src={m.url} alt={caption} loading="lazy" />
                       </button>
                     )}
                     <p className="media-caption">{caption}</p>
