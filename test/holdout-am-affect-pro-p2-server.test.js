@@ -131,7 +131,7 @@ test('context fill: latest message by time (not max or sum), window by model, ca
   } finally { await w.close(); }
 });
 
-test('migration: a fresh store is user_version 5; a v4 database keeps its rows and old agents get parentId null', () => {
+test('migration: a fresh store is user_version 6; a v4 database keeps its rows and old agents get parentId null', () => {
   const dir = tmp('am-pro-v4-');
   const s0 = openStore(dir);
   const rid = s0.startRun({ title: 'Old' }).run.id;
@@ -139,7 +139,7 @@ test('migration: a fresh store is user_version 5; a v4 database keeps its rows a
   s0.updateAgent('old1', { input_tokens: 123, last_tool: 'Bash' });
   s0.close();
   const db = new DatabaseSync(path.join(dir, 'agent-monitor.db'));
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5, 'fresh store at version 5');
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 6, 'fresh store at version 6');
   assert.ok(db.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'parent_agent_id'));
   db.exec('ALTER TABLE agents DROP COLUMN parent_agent_id; PRAGMA user_version = 4');
   db.close();
@@ -151,7 +151,7 @@ test('migration: a fresh store is user_version 5; a v4 database keeps its rows a
   assert.equal(a.parentId ?? null, null);
   s1.close();
   const chk = new DatabaseSync(path.join(dir, 'agent-monitor.db'), { readOnly: true });
-  assert.equal(chk.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(chk.prepare('PRAGMA user_version').get().user_version, 6);
   assert.ok(chk.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'parent_agent_id'));
   assert.equal(chk.prepare('SELECT COUNT(*) n FROM agents').get().n, 1);
   chk.close();

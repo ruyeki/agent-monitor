@@ -10,6 +10,6 @@ after(async () => { try { await M?.client.close(); } catch { /* already closed *
 
 test('MCP tool names are exactly the seven v1 names', async () => {
   const { tools } = await M.client.listTools();
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['complete_stage', 'get_run', 'get_workflow', 'list_runs', 'log', 'respond', 'start_run']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['attach_media', 'complete_stage', 'escalate', 'get_run', 'get_workflow', 'list_runs', 'log', 'respond', 'start_run']);
   for (const t of tools) assert.ok(t.description.length <= 200, `${t.name} description is long`);
 });

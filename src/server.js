@@ -5,6 +5,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.js';
+import { createMedia } from './media.js';
 import { createHooks } from './hooks.js';
 import { createMcpHandler } from './mcp.js';
 import { openUsage } from './usage.js';
@@ -66,6 +67,7 @@ export async function startServer({
   const store = openStore(dataDir);
   const usage = await openUsage({ dataDir, projectsDir });
   let hooks;
+  const media = createMedia({ store, dataDir, callerOf: (input) => hooks?.callerOf('attach_media', input) ?? null });
   const streams = new Set();
   let hostPorts = [];
   let mcp;
@@ -169,6 +171,12 @@ export async function startServer({
       const d = store.detail(decodeURIComponent(g[1]));
       return d ? send(res, 200, withTokens(d)) : send(res, 404, { error: 'No such run.' });
     }
+    if (method === 'GET' && (g = m(/^\/api\/runs\/([^/]+)\/media$/))) {
+      const id = decodeURIComponent(g[1]);
+      if (!store.getRun(id)) return send(res, 404, { error: 'No such run.' });
+      return send(res, 200, store.mediaOf(id).map((r) => ({ ...r, url: `/api/media/${r.id}` })));
+    }
+    if (method === 'GET' && (g = m(/^\/api\/media\/([^/]+)$/))) return serveMedia(req, res, g[1]);
     if (method === 'GET' && (g = m(/^\/api\/runs\/([^/]+)\/ledger$/))) {
       const id = decodeURIComponent(g[1]);
       if (!store.getRun(id)) return send(res, 404, { error: 'No such run.' });
@@ -296,6 +304,36 @@ export async function startServer({
     res.on('close', () => { clearInterval(beat); store.bus.off('change', onChange); streams.delete(res); });
   }
 
+  // One stored media file, by id. Only the row's run id and file name build the path, never the request.
+  function serveMedia(req, res, id) {
+    const row = /^[a-f0-9]{32}$/.test(id) ? store.getMedia(id) : null;
+    const file = row && media.filePath(row);
+    if (!file || !fs.existsSync(file)) return send(res, 404, { error: 'No such media.' });
+    const size = fs.statSync(file).size;
+    const head = {
+      'Content-Type': row.mime, 'X-Content-Type-Options': 'nosniff', 'Accept-Ranges': 'bytes', 'Content-Disposition': 'inline',
+      'Content-Security-Policy': "default-src 'none'; sandbox", 'Cache-Control': 'private, max-age=31536000, immutable',
+    };
+    const m = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range ?? '');
+    let [start, end] = [0, size - 1];
+    if (m && (m[1] || m[2])) {
+      if (!m[1]) start = Math.max(0, size - Number(m[2]));
+      else { start = Number(m[1]); if (m[2]) end = Math.min(end, Number(m[2])); }
+      if (start >= size || start > end || (!m[1] && Number(m[2]) === 0)) {
+        res.writeHead(416, { ...head, 'Content-Range': `bytes */${size}`, 'Content-Length': 0 });
+        return res.end();
+      }
+      res.writeHead(206, { ...head, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': end - start + 1 });
+    } else {
+      res.writeHead(200, { ...head, 'Content-Length': size });
+    }
+    if (!size) return res.end();
+    const stream = fs.createReadStream(file, { start, end });
+    stream.on('error', () => res.destroy());
+    res.on('close', () => stream.destroy());
+    stream.pipe(res);
+  }
+
   function serveStatic(req, res, url) {
     if (req.method !== 'GET') return send(res, 404, { error: 'Not found.' });
     let rel;
@@ -348,7 +386,7 @@ export async function startServer({
   const actual = server.address().port;
   hostPorts = [`127.0.0.1:${actual}`, `localhost:${actual}`];
   hooks = createHooks(store, { projectsDir, port: actual, onLimit: (info) => onRunLimit(info.runId, info).catch(() => {}), onChatLimit: manager ? (info) => onChatLimit(info) : undefined });
-  mcp = createMcpHandler(store, hostPorts, { afterRespond });
+  mcp = createMcpHandler(store, hostPorts, { afterRespond, media });
   // A transcript hit names a session or subagent; its run is the agent's run, else the session's live run.
   const onTranscriptLimit = (h) => {
     const runId = (h.agentId && store.getAgent(h.agentId)?.run_id) || store.sessionRun(h.sessionId)?.id;

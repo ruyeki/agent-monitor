@@ -52,6 +52,10 @@ CREATE TABLE IF NOT EXISTS agents (
 CREATE INDEX IF NOT EXISTS agents_run ON agents (run_id);
 CREATE TABLE IF NOT EXISTS run_accounts (run_id TEXT PRIMARY KEY, account TEXT, hit_account TEXT, session_id TEXT, resumed_at TEXT);
 CREATE TABLE IF NOT EXISTS session_modes (session_id TEXT PRIMARY KEY, mode TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS media (
+  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL, file TEXT NOT NULL,
+  bytes INTEGER NOT NULL, caption TEXT, agent_id TEXT, stage TEXT, at TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS media_run ON media (run_id, at);
 `;
 // Columns added after v1: an older database gets them in the migration.
 const NEW_COLUMNS = {
@@ -59,7 +63,7 @@ const NEW_COLUMNS = {
   agents: ['start_nodes', 'reported_nodes', 'provider', 'parent_agent_id'], node_visits: ['provider'],
   activity: ['tool_use_id', 'ended_at', 'outcome'],
 };
-const SCHEMA_VERSION = 5;
+const SCHEMA_VERSION = 6;
 const MAX_CWDS = 5;
 const sameCwd = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
 // A time given as epoch seconds, epoch ms or an ISO string -> ISO, else null.
@@ -214,6 +218,7 @@ export function openStore(dataDir) {
       note: r.note, createdAt: r.created_at, updatedAt: r.updated_at, endedAt: r.ended_at,
       provider: r.provider ?? 'claude', codexThreadId: r.codex_thread_id, limitAt: r.limit_at, resetsAt: r.resets_at, limitSource: r.limit_source,
       claudeAccount: runAccount(r.id)?.account ?? null,
+      media: { count: q('SELECT COUNT(*) AS n FROM media WHERE run_id = ?').get(r.id).n, images: q("SELECT id, caption FROM media WHERE run_id = ? AND kind = 'image' ORDER BY at DESC, rowid DESC LIMIT 3").all(r.id) },
     };
   }
 
@@ -494,6 +499,16 @@ export function openStore(dataDir) {
       mainSessions: rows.filter((a) => a.type === 'main' && a.session_id).map((a) => a.session_id),
     };
   }
+  // Media rows (files live under <dataDir>/media/<run>/): the caller has already checked and copied the file.
+  function addMedia(m) {
+    q('INSERT INTO media (id, run_id, kind, mime, file, bytes, caption, agent_id, stage, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+      .run(m.id, m.runId, m.kind, m.mime, m.file, m.bytes, m.caption, m.agentId ?? null, m.stage ?? null, now());
+    emit('media', m.runId);
+  }
+  const mediaOf = (runId) => q('SELECT id, kind, mime, bytes, caption, agent_id AS agentId, stage, at FROM media WHERE run_id = ? ORDER BY at DESC, rowid DESC').all(runId);
+  const getMedia = (id) => q('SELECT id, run_id AS runId, kind, mime, file, bytes FROM media WHERE id = ?').get(id);
+  const mediaBytes = (runId) => q('SELECT COALESCE(SUM(bytes), 0) AS n FROM media WHERE run_id = ?').get(runId).n;
+  const mediaCount = (runId) => q('SELECT COUNT(*) AS n FROM media WHERE run_id = ?').get(runId).n;
   const finishedRuns = () => q("SELECT id, workflow_version AS version, created_at AS createdAt, ended_at AS endedAt FROM runs WHERE status = 'done' ORDER BY created_at").all();
   const close = () => db.close();
 
@@ -548,5 +563,6 @@ export function openStore(dataDir) {
     noteCwd, markLimit, handOver, setCodexThread, escalate, releaseSession,
     runAccount, resumeOnAccount, setClaudeSession, latestMainSession, noteMode, sessionMode, headlessRun,
     linkSession, touchSession, sessionRun, getAgent, createAgent, updateAgent, reportNode, addActivity, endActivity, addChange, endChange, appendChangeResult, changesOf, toolActivity, agentOfToolUse, hasToolCall, agentActivity, activityCount,
+    addMedia, mediaOf, getMedia, mediaBytes, mediaCount,
   };
 }
