@@ -10,7 +10,7 @@ const mk = (over = {}) => ({
   id: 'r1', title: 'Run r1', stage: 'gate2', stageName: 'Accept?', round: 1, maxRounds: 5, status: 'waiting', verdict: null,
   ask: 'Accept the change?', actions: [{ label: 'Accept' }, { label: 'Stop run' }], textField: true, updatedAt: '2026-12-08T10:00:00Z', ...over,
 });
-const media = (n = 5) => ({ count: n, images: ['c', 'b', 'a'].slice(0, Math.min(3, n)).map((c) => ({ id: id(c), caption: `shot ${c}` })) });
+const media = (n = 5) => ({ count: n, images: ['c', 'b', 'a'].slice(0, Math.min(3, n)).map((c) => ({ id: id(c), caption: `shot ${c}`, url: `/api/media/${id(c)}` })) });
 
 beforeEach(() => { globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({}) })); });
 afterEach(() => vi.restoreAllMocks());

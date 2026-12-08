@@ -81,7 +81,7 @@ test('API: run media list is newest first with urls; 404 for an unknown run; sum
   assert.equal(list[0].url, `/api/media/${list[0].id}`);
   assert.equal(list[0].kind, 'video');
   const detail = JSON.parse((await get(b.s, `/api/runs/${b.run.id}`)).body);
-  assert.deepEqual(detail.run.media, { count: 2, images: [{ id: list[1].id, caption: 'one' }] });
+  assert.deepEqual(detail.run.media, { count: 2, images: [{ id: list[1].id, caption: 'one', url: `/api/media/${list[1].id}` }] });
   assert.equal(JSON.parse((await get(b.s, '/api/runs')).body)[0].media.count, 2);
 });
 

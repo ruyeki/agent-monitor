@@ -66,6 +66,8 @@ const NEW_COLUMNS = {
 const SCHEMA_VERSION = 6;
 const MAX_CWDS = 5;
 const sameCwd = (a, b) => (process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b);
+// A media row plus the address it is served at (by id only).
+const withUrl = (m) => ({ ...m, url: `/api/media/${m.id}` });
 // A time given as epoch seconds, epoch ms or an ISO string -> ISO, else null.
 const isoOf = (v) => {
   const d = typeof v === 'number' && Number.isFinite(v) ? new Date(v < 1e11 ? v * 1000 : v) : typeof v === 'string' && v ? new Date(v) : null;
@@ -219,7 +221,7 @@ export function openStore(dataDir) {
       stageNote: q("SELECT note FROM run_events WHERE run_id = ? AND kind = 'stage' AND verdict IS NOT NULL AND note <> '' ORDER BY id DESC LIMIT 1").get(r.id)?.note ?? null,
       provider: r.provider ?? 'claude', codexThreadId: r.codex_thread_id, limitAt: r.limit_at, resetsAt: r.resets_at, limitSource: r.limit_source,
       claudeAccount: runAccount(r.id)?.account ?? null,
-      media: { count: q('SELECT COUNT(*) AS n FROM media WHERE run_id = ?').get(r.id).n, images: q("SELECT id, caption FROM media WHERE run_id = ? AND kind = 'image' ORDER BY at DESC, rowid DESC LIMIT 3").all(r.id) },
+      media: { count: q('SELECT COUNT(*) AS n FROM media WHERE run_id = ?').get(r.id).n, images: q("SELECT id, caption FROM media WHERE run_id = ? AND kind = 'image' ORDER BY at DESC, rowid DESC LIMIT 3").all(r.id).map(withUrl) },
     };
   }
 
@@ -506,7 +508,7 @@ export function openStore(dataDir) {
       .run(m.id, m.runId, m.kind, m.mime, m.file, m.bytes, m.caption, m.agentId ?? null, m.stage ?? null, now());
     emit('media', m.runId);
   }
-  const mediaOf = (runId) => q('SELECT id, kind, mime, bytes, caption, agent_id AS agentId, stage, at FROM media WHERE run_id = ? ORDER BY at DESC, rowid DESC').all(runId);
+  const mediaOf = (runId) => q('SELECT id, kind, mime, bytes, caption, agent_id AS agentId, stage, at FROM media WHERE run_id = ? ORDER BY at DESC, rowid DESC').all(runId).map(withUrl);
   const getMedia = (id) => q('SELECT id, run_id AS runId, kind, mime, file, bytes FROM media WHERE id = ?').get(id);
   const mediaBytes = (runId) => q('SELECT COALESCE(SUM(bytes), 0) AS n FROM media WHERE run_id = ?').get(runId).n;
   const mediaCount = (runId) => q('SELECT COUNT(*) AS n FROM media WHERE run_id = ?').get(runId).n;

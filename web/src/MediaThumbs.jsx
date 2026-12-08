@@ -1,4 +1,3 @@
-import { mediaUrl } from './api.js';
 import { runHref } from './lib/route.js';
 
 // Up to three screenshot thumbnails of what a waiting run attached, each linking to the run's Changes tab. Nothing when none.
@@ -14,7 +13,7 @@ export function MediaThumbs({ run }) {
           {images.map((m) => (
             <li key={m.id}>
               <a href={href}>
-                <img src={mediaUrl(m.id)} alt={m.caption || 'Screenshot'} loading="lazy" />
+                <img src={m.url} alt={m.caption || 'Screenshot'} loading="lazy" />
               </a>
             </li>
           ))}

@@ -189,7 +189,8 @@ test('AC1 list is newest first; the run summary carries a media count and up to 
   const run2 = (await S.api('GET', `/api/runs/${run}`)).json.run;
   assert.equal(run2.media.count, 5);
   assert.deepEqual(run2.media.images.map((i) => i.caption), ['four', 'three', 'two']);
-  assert.deepEqual(Object.keys(run2.media.images[0]).sort(), ['caption', 'id']);
+  assert.deepEqual(Object.keys(run2.media.images[0]).sort(), ['caption', 'id', 'url']);
+  assert.equal(run2.media.images[0].url, `/api/media/${rows[0].id}`);
   const inList = (await S.api('GET', '/api/runs')).json.find((r) => r.id === run);
   assert.equal(inList.media.count, 5);
   assert.match((await M.call('get_run', { run })).text, /^RUN /);

@@ -6,7 +6,7 @@ import { WaitingCard } from '../src/WaitingCards.jsx';
 
 afterEach(cleanup);
 
-const imgs = (n) => Array.from({ length: n }, (_, i) => ({ id: `id${i}`, caption: `Shot ${i}` }));
+const imgs = (n) => Array.from({ length: n }, (_, i) => ({ id: `id${i}`, caption: `Shot ${i}`, url: `/api/media/id${i}` }));
 const run = (media, over = {}) => ({ id: 'r1', title: 'T', stage: 'gate2', stageName: 'Gate 2', round: 1, maxRounds: 5, status: 'waiting', ask: 'Accept?', actions: [{ label: 'Accept' }], updatedAt: new Date().toISOString(), media, ...over });
 
 describe('MediaThumbs', () => {

@@ -174,7 +174,7 @@ export async function startServer({
     if (method === 'GET' && (g = m(/^\/api\/runs\/([^/]+)\/media$/))) {
       const id = decodeURIComponent(g[1]);
       if (!store.getRun(id)) return send(res, 404, { error: 'No such run.' });
-      return send(res, 200, store.mediaOf(id).map((r) => ({ ...r, url: `/api/media/${r.id}` })));
+      return send(res, 200, store.mediaOf(id));
     }
     if (method === 'GET' && (g = m(/^\/api\/media\/([^/]+)$/))) return serveMedia(req, res, g[1]);
     if (method === 'GET' && (g = m(/^\/api\/runs\/([^/]+)\/ledger$/))) {
