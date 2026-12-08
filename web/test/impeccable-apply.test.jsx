@@ -249,21 +249,23 @@ describe('P3: run tabs follow the ARIA tab pattern', () => {
   it('only the selected tab is in the tab order; arrows, Home and End move focus and open the tab', async () => {
     render(<RunView id="r1" tab="stages" />);
     await screen.findByRole('tablist', { name: 'Run views' });
-    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1]); // Crew, Stages, Ledger
+    expect(tabs().map((t) => t.tabIndex)).toEqual([-1, 0, -1, -1]); // Crew, Stages, Ledger, Changes
     tabs()[1].focus();
     fireEvent.keyDown(tabs()[1], { key: 'ArrowRight' });
     expect(document.activeElement).toBe(tabs()[2]);
     expect(window.location.hash).toBe('#/runs/r1/ledger');
-    fireEvent.keyDown(tabs()[2], { key: 'ArrowRight' }); // wraps
+    fireEvent.keyDown(tabs()[2], { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(tabs()[3]);
+    fireEvent.keyDown(tabs()[3], { key: 'ArrowRight' }); // wraps
     expect(document.activeElement).toBe(tabs()[0]);
     expect(window.location.hash).toBe('#/runs/r1/crew');
     fireEvent.keyDown(tabs()[0], { key: 'ArrowLeft' }); // wraps back
-    expect(document.activeElement).toBe(tabs()[2]);
-    fireEvent.keyDown(tabs()[2], { key: 'Home' });
+    expect(document.activeElement).toBe(tabs()[3]);
+    fireEvent.keyDown(tabs()[3], { key: 'Home' });
     expect(document.activeElement).toBe(tabs()[0]);
     fireEvent.keyDown(tabs()[0], { key: 'End' });
-    expect(document.activeElement).toBe(tabs()[2]);
-    expect(window.location.hash).toBe('#/runs/r1/ledger');
+    expect(document.activeElement).toBe(tabs()[3]);
+    expect(window.location.hash).toBe('#/runs/r1/changes');
   });
 });
 

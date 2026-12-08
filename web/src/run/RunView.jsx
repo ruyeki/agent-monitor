@@ -5,6 +5,7 @@ import { RunHeader } from './RunHeader.jsx';
 import { RunSide } from './RunSide.jsx';
 import { CrewTab } from './CrewTab.jsx';
 import { LedgerTab } from './LedgerTab.jsx';
+import { ChangesTab } from './ChangesTab.jsx';
 
 // The pinned graph plus a side panel.
 function StagesTab({ detail, onChanged }) {
@@ -17,7 +18,7 @@ function StagesTab({ detail, onChanged }) {
 }
 
 // One entry per tab. A tab not listed here shows Stages.
-const TAB_VIEWS = { crew: CrewTab, stages: StagesTab, ledger: LedgerTab };
+const TAB_VIEWS = { crew: CrewTab, stages: StagesTab, ledger: LedgerTab, changes: ChangesTab };
 
 // #/runs/<id>[/<tab>]: the shared run header and tabs, then the tab. `tick` changes on every live (SSE) event.
 export function RunView({ id, tab = 'stages', tick = 0 }) {
