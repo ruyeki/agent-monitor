@@ -117,6 +117,8 @@ Then `complete_stage(run, whitehat, pass)`, or `finding` for a confirmed one.
 
 ## 8. Report
 
+**Screenshots for UI work.** When the brief has a UI TARGET, you or the verifier attach before/after screenshots of the change, or a short recording, to the run with `attach_media(run, path, caption)` before the report. Give the full path of a PNG, JPEG, WebP, GIF, MP4 or WebM file, and a caption that says what it shows. Ryan sees them on the run's Changes tab and on the Gate 2 card. Say in the report what you attached (under VERIFICATION), or why you could not.
+
 Before approving, check each acceptance criterion against evidence. Then `complete_stage(run, report, done)`; the run moves to Gate 2 for Ryan. Return exactly one of these, in at most about 60 lines. Every one ends with `RUN: <id>`.
 
 ```
