@@ -77,6 +77,8 @@ First spot-check its main claims yourself:
 - the diff matches its description;
 - every test result it quotes came from a run whose output it reports.
 
+When the brief has a UI TARGET, the lead (or the verifier) attaches before/after screenshots, or a short recording, with `attach_media` before its report, and says so in the report. Point Ryan to the run's Changes tab in Agent Monitor, where they show.
+
 Then report to Ryan in these six parts:
 
 1. **What was accomplished.** A short summary.
@@ -99,7 +101,7 @@ If he asks for changes instead, send them to the lead with `SendMessage`; his de
 
 ## Agent Monitor
 
-Load the tools once with ToolSearch: `select:mcp__agent-monitor__start_run,mcp__agent-monitor__complete_stage,mcp__agent-monitor__respond,mcp__agent-monitor__log,mcp__agent-monitor__get_run,mcp__agent-monitor__list_runs,mcp__agent-monitor__get_workflow`. Every result starts with `RUN <id> ...`, then `NEXT` (stage, runner, model, instructions) or `WAITING ON RYAN` with the actions and the wait command. When several stages are active it adds a `PARALLEL:` line and one `NEXT` pair each: run them together, in the foreground, and report each with `complete_stage`. Do what it says. If Agent Monitor is unreachable, carry on without it and tell Ryan once.
+Load the tools once with ToolSearch: `select:mcp__agent-monitor__start_run,mcp__agent-monitor__complete_stage,mcp__agent-monitor__respond,mcp__agent-monitor__log,mcp__agent-monitor__get_run,mcp__agent-monitor__list_runs,mcp__agent-monitor__get_workflow,mcp__agent-monitor__attach_media`. Every result starts with `RUN <id> ...`, then `NEXT` (stage, runner, model, instructions) or `WAITING ON RYAN` with the actions and the wait command. When several stages are active it adds a `PARALLEL:` line and one `NEXT` pair each: run them together, in the foreground, and report each with `complete_stage`. Do what it says. If Agent Monitor is unreachable, carry on without it and tell Ryan once.
 
 ## Standing rules (Persist-AI)
 

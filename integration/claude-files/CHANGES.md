@@ -34,3 +34,8 @@ Base: the files in `~/.claude` on 2026-10-23. Everything else in them is unchang
 - A result can list several active stages: a `PARALLEL:` line plus one `NEXT` pair each. The lead runs them together, in the foreground, and reports each with `complete_stage`.
 - agents/fable-lead.md, section 2: `complete_stage(plan, pass)` now returns `implement` and `prep`. Spawn the worker(s) and the verifier prep in one message, then report `complete_stage(run, implement, done)` and `complete_stage(run, prep, done)`.
 - skills/fable-workflow/SKILL.md and tracking.md: the result description mentions the parallel form.
+
+## Agent Monitor media (attach_media)
+- agents/fable-lead.md, section 8: a "Screenshots for UI work" paragraph tells the lead (or verifier) to attach before/after screenshots or a recording with `attach_media` and to say so in the report.
+- skills/fable-workflow/SKILL.md: section 4 points Ryan to the run's Changes tab; the ToolSearch list gains `attach_media`.
+- skills/fable-workflow/tracking.md: the tool list gains `attach_media`, and a bullet explains when to use it.

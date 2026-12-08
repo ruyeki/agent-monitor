@@ -5,6 +5,7 @@ import { CodexTag } from './RunList.jsx';
 import { ClockIcon } from './RunBits.jsx';
 import { parseAsk, splitCode } from './lib/ask.js';
 import { EndConfirm } from './EndConfirm.jsx';
+import { MediaThumbs } from './MediaThumbs.jsx';
 
 function Code({ text }) {
   return splitCode(text).map((s, i) => (s.code ? <code key={i}>{s.text}</code> : s.text));
@@ -26,6 +27,19 @@ export function Ask({ text }) {
           <p key={i} className="ask-para"><Code text={b.text} /></p>
         ),
       )}
+    </div>
+  );
+}
+
+// The latest stage note (clarifying questions, PRD summary) while the run waits at a gate. Plain text only.
+export function StageNote({ run }) {
+  const gate = run.active?.find((a) => a.type === 'gate')?.id ?? run.stage;
+  const note = typeof run.stageNote === 'string' ? run.stageNote : '';
+  if (run.status !== 'waiting' || gate === 'decision' || !note.trim()) return null;
+  return (
+    <div className="stage-note">
+      <span className="stage-note-label">Latest note</span>
+      <div className="stage-note-body" role="region" aria-label="Latest stage note" tabIndex={0}>{note}</div>
     </div>
   );
 }
@@ -65,6 +79,8 @@ export function WaitingCard({ run, onDone }) {
         </span>
       </header>
       <Ask text={run.ask} />
+      <StageNote run={run} />
+      <MediaThumbs run={run} />
       {run.textField && (
         <textarea
           aria-label={`Reply for ${run.title}`}

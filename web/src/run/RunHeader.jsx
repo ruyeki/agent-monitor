@@ -7,7 +7,7 @@ import { StatusPill } from '../RunBits.jsx';
 import { StopButton } from '../StopButton.jsx';
 
 // The tabs of the run view, in this order.
-const TABS = [['crew', 'Crew'], ['stages', 'Stages'], ['ledger', 'Ledger']];
+const TABS = [['crew', 'Crew'], ['stages', 'Stages'], ['ledger', 'Ledger'], ['changes', 'Changes']];
 
 // The ARIA tab pattern: Left / Right move to the neighbouring tab (wrapping), Home / End jump to the first / last. The
 // tabs are links, so moving also opens the tab (the hash route); only the selected tab is in the tab order.

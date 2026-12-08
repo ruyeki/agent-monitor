@@ -23,6 +23,8 @@ Environment variables:
 - `AGENT_MONITOR_HOME` - data folder (default `~/.claude/agent-monitor`)
 - `AGENT_MONITOR_PROJECTS_DIR` - the only folder transcripts are read from (default `~/.claude/projects`)
 
+Media attached to a run (`attach_media`) lives in `<data dir>/media/<run>/` and is never sent anywhere.
+
 ## Tests
 
 ```

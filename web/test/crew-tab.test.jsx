@@ -52,7 +52,7 @@ describe('tabs and links', () => {
   it('Crew comes first, then Stages; the bare route shows Stages and /crew shows Crew', async () => {
     const { unmount } = render(<RunView id="r1" />);
     const tabs = within(await screen.findByRole('tablist', { name: 'Run views' }));
-    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Crew', 'Stages', 'Ledger']);
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Crew', 'Stages', 'Ledger', 'Changes']);
     expect(tabs.getByRole('tab', { name: 'Crew' }).getAttribute('href')).toBe('#/runs/r1/crew');
     expect(tabs.getByRole('tab', { name: 'Stages' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.queryByRole('region', { name: 'Crew' })).toBeNull();

@@ -42,7 +42,7 @@ function workflowText(wf, version) {
   return [`WORKFLOW v${version}`, ...nodes, 'Edges:', ...edges, `Fix rounds: up to ${wf.loop.maxRounds}, then the decision '${wf.loop.decision}'.`].join('\n');
 }
 
-function buildServer(store, afterRespond) {
+function buildServer(store, afterRespond, media) {
   const server = new McpServer({ name: 'agent-monitor', version: '1.0.0' });
   const run = z.string().describe('Run id');
 
@@ -69,6 +69,16 @@ function buildServer(store, afterRespond) {
     description: 'Add a note to the run timeline.',
     inputSchema: { run, note: z.string() },
   }, async (a) => outcome(store, store.logRun(a.run, a.note)));
+
+  server.registerTool('attach_media', {
+    description: "Attach a screenshot (PNG, JPEG, WebP, GIF) or recording (MP4, WebM) to a run, by full file path, with a caption. Ryan sees it on the run's Changes tab.",
+    inputSchema: { run, path: z.string(), caption: z.string(), stage: z.string().optional() },
+  }, async (a) => {
+    const res = await media.attach(a);
+    if (res.error) return fail(res.error);
+    const { row } = res;
+    return ok(`RUN ${row.runId} · attached ${row.kind} ${row.id} (${Math.max(1, Math.round(row.bytes / 1024))} KB). It shows in the run's Changes tab.`);
+  });
 
   server.registerTool('escalate', {
     description: 'Stop for Ryan from any stage: moves the run to its Decision gate with `question` shown to him in full. '
@@ -100,9 +110,9 @@ function buildServer(store, afterRespond) {
   return server;
 }
 
-export function createMcpHandler(store, allowedHosts, { afterRespond } = {}) {
+export function createMcpHandler(store, allowedHosts, { afterRespond, media } = {}) {
   return async (req, res, body) => {
-    const server = buildServer(store, afterRespond);
+    const server = buildServer(store, afterRespond, media);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined, enableJsonResponse: true, enableDnsRebindingProtection: true, allowedHosts,
     });

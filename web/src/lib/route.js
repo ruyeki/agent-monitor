@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 
-export const RUN_TABS = ['crew', 'stages', 'ledger'];
+export const RUN_TABS = ['crew', 'stages', 'ledger', 'changes'];
 
 export const VIEW_IDS = ['waiting', 'active', 'finished'];
 
 // '#/' monitor, '#/?view=<waiting|active|finished>' monitor with a view open (an unknown view is ignored), '#/workflow' editor,
-// '#/stats' usage, '#/accounts' Claude accounts, '#/runs/<id>' and '#/runs/<id>/<tab>' run view (tab crew | stages | ledger;
+// '#/stats' usage, '#/accounts' Claude accounts, '#/runs/<id>' and '#/runs/<id>/<tab>' run view (tab crew | stages | ledger | changes;
 // missing or unknown = stages, so old links keep working). Anything else (including the old '#/waiting') falls back to the monitor.
 export function parseRoute(hash) {
   const path = (hash || '').replace(/^#/, '');

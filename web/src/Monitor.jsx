@@ -10,7 +10,8 @@ import { formatCost, formatTokens } from './lib/format.js';
 import { runHref } from './lib/route.js';
 import { CodexTag, RunList, StatusIcon, stageLabel } from './RunList.jsx';
 import { VIEWS } from './Sidebar.jsx';
-import { Ask } from './WaitingCards.jsx';
+import { Ask, StageNote } from './WaitingCards.jsx';
+import { MediaThumbs } from './MediaThumbs.jsx';
 import { DecisionInbox } from './vendor/affectui/decision-inbox.tsx';
 
 const GROUPS = [
@@ -177,6 +178,8 @@ function Inbox({ waiting, factory = [], onDone }) {
             </span>
           </div>
           <Ask text={run.ask} />
+          <StageNote run={run} />
+          <MediaThumbs run={run} />
         </>
       ),
       actions: (run.actions || []).map((a) => a.label),

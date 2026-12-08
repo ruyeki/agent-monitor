@@ -101,7 +101,7 @@ test('meta overrides a parent that only came from the pending fallback', () => {
   t.store.close();
 });
 
-test('a version-4 database keeps every row, gains parent_agent_id and moves to user_version 5', () => {
+test('a version-4 database keeps every row, gains parent_agent_id and moves to user_version 6', () => {
   const dir = tmp('am-crew-v4-');
   const s0 = openStore(dir);
   const rid = s0.startRun({ title: 'Old run' }).run.id;
@@ -124,7 +124,7 @@ test('a version-4 database keeps every row, gains parent_agent_id and moves to u
   s.close();
   const db = new DatabaseSync(path.join(dir, 'agent-monitor.db'), { readOnly: true });
   assert.ok(db.prepare('PRAGMA table_info(agents)').all().some((c) => c.name === 'parent_agent_id'));
-  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 5);
+  assert.equal(db.prepare('PRAGMA user_version').get().user_version, 6);
   db.close();
 });
 

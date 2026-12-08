@@ -5,7 +5,7 @@ Two places show where a task is. The main session and the lead write to them; no
 - **Hephaestus** is the record of the task: its spec, status, decisions and agent log.
 - **Agent Monitor** (http://127.0.0.1:4747) is Ryan's live view of every run: stage, round, agents and what they are doing. It also holds the stage order and the gates.
 
-Load the tools once with ToolSearch: `select:mcp__agent-monitor__start_run,mcp__agent-monitor__complete_stage,mcp__agent-monitor__respond,mcp__agent-monitor__log,mcp__agent-monitor__get_run,mcp__agent-monitor__list_runs,mcp__agent-monitor__get_workflow,mcp__hephaestus__get_task,mcp__hephaestus__update_task,mcp__hephaestus__create_task,mcp__hephaestus__add_dependency,mcp__hephaestus__add_backlog_item`.
+Load the tools once with ToolSearch: `select:mcp__agent-monitor__start_run,mcp__agent-monitor__complete_stage,mcp__agent-monitor__respond,mcp__agent-monitor__log,mcp__agent-monitor__get_run,mcp__agent-monitor__list_runs,mcp__agent-monitor__get_workflow,mcp__agent-monitor__attach_media,mcp__hephaestus__get_task,mcp__hephaestus__update_task,mcp__hephaestus__create_task,mcp__hephaestus__add_dependency,mcp__hephaestus__add_backlog_item`.
 
 Write only at the moments listed below, and only to the task in play, its decision tasks and the backlog. Ryan is a Super Admin, so these tools could edit anyone's task.
 
@@ -19,6 +19,7 @@ One run per task. The run id is `t<task id>` (for example `t980`), or `adhoc-<sl
 - Every result starts `RUN <id> ...`. Then it gives either `NEXT` (stage, runner, model, instructions) or, when several stages are active, a `PARALLEL:` line plus one `NEXT` pair each (run them together, in the foreground, and report each with `complete_stage`), or `WAITING ON RYAN`, with the actions and a `wait` command.
 - At every gate or decision, run the `wait` command with Bash `run_in_background`. It exits with one JSON line: `{"run","action","text","stage","status"}`. Act on it. If Ryan answers in chat instead, call `respond(run, action, text)`.
 - Use `log(run, note)` for a side note that is not a stage change. `get_run` and `list_runs` are for checking where things are.
+- Use `attach_media(run, path, caption)` for screenshots or recordings of a UI change (PNG, JPEG, WebP, GIF, MP4, WebM; full local path). They show on the run's Changes tab and the Gate 2 card.
 - Only the main session calls `respond`. The lead calls `complete_stage` for the stages it runs (plan to report) and returns to the main session when the run waits.
 - If Agent Monitor is unreachable, carry on without it and tell Ryan once.
 

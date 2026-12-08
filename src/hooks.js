@@ -369,5 +369,10 @@ export function createHooks(store, { projectsDir, port, defer = setImmediate, cl
     return {};
   }
 
-  return { handle: (p, provider = 'claude') => { try { return p && typeof p === 'object' ? handle(p, provider) : {}; } catch { return {}; } }, readTokens };
+  // The agent whose in-flight call to this monitor tool carries exactly this input (newest first), or null.
+  const callerOf = (tool, input) => {
+    const key = stable(input);
+    return [...pending.values()].reverse().find((c) => monitorTool(c.tool) === tool && c.key === key)?.agentId ?? null;
+  };
+  return { callerOf, handle: (p, provider = 'claude') => { try { return p && typeof p === 'object' ? handle(p, provider) : {}; } catch { return {}; } }, readTokens };
 }

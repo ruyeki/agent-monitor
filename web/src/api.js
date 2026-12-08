@@ -21,6 +21,7 @@ export const post = (path, data) =>
 export const getRuns = () => request('/api/runs');
 export const getRun = (id) => request(`/api/runs/${encodeURIComponent(id)}`);
 export const getLedger = (id) => request(`/api/runs/${encodeURIComponent(id)}/ledger`);
+export const getMedia = (id) => request(`/api/runs/${encodeURIComponent(id)}/media`);
 export const respond = (id, action, text) => post(`/api/runs/${encodeURIComponent(id)}/respond`, { action, text });
 export const getFactory = () => request('/api/factory');
 export const factoryReply = (id, text) => post(`/api/factory/${encodeURIComponent(id)}/reply`, { text });

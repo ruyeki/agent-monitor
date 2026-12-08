@@ -61,7 +61,7 @@ describe('Ledger tab', () => {
   it('is the last tab, selected on /ledger, and fetches /api/runs/<id>/ledger', async () => {
     render(<RunView id="r1" tab="ledger" />);
     const tabs = within(await screen.findByRole('tablist', { name: 'Run views' }));
-    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Crew', 'Stages', 'Ledger']);
+    expect(tabs.getAllByRole('tab').map((t) => t.textContent)).toEqual(['Crew', 'Stages', 'Ledger', 'Changes']);
     expect(tabs.getByRole('tab', { name: 'Ledger' }).getAttribute('href')).toBe('#/runs/r1/ledger');
     expect(tabs.getByRole('tab', { name: 'Ledger' }).getAttribute('aria-selected')).toBe('true');
     await panel();

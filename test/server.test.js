@@ -39,7 +39,7 @@ test('REST: run list, detail, respond, stop and 404s', async () => {
     advance(s.store, 'first-run', 'gate1');
     const list = (await call(s, 'GET', '/api/runs')).body;
     assert.equal(list.length, 1);
-    assert.deepEqual(Object.keys(list[0]).sort(), ['actions', 'active', 'ask', 'branch', 'claudeAccount', 'createdAt', 'endedAt', 'id', 'limitAt', 'limitSource', 'maxRounds', 'note', 'provider', 'codexThreadId', 'repo', 'resetsAt', 'round', 'stage', 'stageName', 'status', 'task', 'textField', 'title', 'updatedAt', 'verdict', 'workflowVersion'].sort());
+    assert.deepEqual(Object.keys(list[0]).sort(), ['actions', 'active', 'ask', 'branch', 'claudeAccount', 'createdAt', 'endedAt', 'id', 'limitAt', 'limitSource', 'maxRounds', 'media', 'note', 'provider', 'codexThreadId', 'repo', 'resetsAt', 'round', 'stage', 'stageName', 'stageNote', 'status', 'task', 'textField', 'title', 'updatedAt', 'verdict', 'workflowVersion'].sort());
     assert.deepEqual([list[0].status, list[0].textField, list[0].actions], ['waiting', true, [{ label: 'Agree spec' }, { label: 'Stop run', ends: true }]]);
 
     const d = (await call(s, 'GET', '/api/runs/first-run')).body;
@@ -205,7 +205,7 @@ test('MCP: tools through the SDK client', async () => {
       return { text: r.content[0].text, isError: !!r.isError };
     };
     const tools = (await client.listTools()).tools.map((t) => t.name).sort();
-    assert.deepEqual(tools, ['complete_stage', 'get_run', 'get_workflow', 'list_runs', 'log', 'respond', 'start_run']);
+    assert.deepEqual(tools, ['attach_media', 'complete_stage', 'escalate', 'get_run', 'get_workflow', 'list_runs', 'log', 'respond', 'start_run']);
 
     const start = await text('start_run', { title: 'Mcp run', task: 't', repo: 'r' });
     assert.match(start.text, /^RUN mcp-run · stage frame \(Frame\) · round 0\/5 · status active\nNEXT: frame \(Frame\) — runner main, model inherit\nINSTRUCTIONS: .*complete_stage/);
